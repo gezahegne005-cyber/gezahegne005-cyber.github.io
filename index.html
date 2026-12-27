@@ -77,7 +77,10 @@
     .bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; align-self: flex-start; }
     .meta { font-size: 11px; color: #64748b; margin-bottom: 6px; }
     .body img.gen-img { display: block; max-width: 100%; max-height: 500px; border-radius: 12px; margin-top: 6px; }
-    .msg-actions { margin-top: 8px; display: flex; gap: 8px; }
+    .msg-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .icon-action { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #e2e8f0; background: #ffffff; color: #475569; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .icon-action:hover { background: #f1f5f9; color: #0f172a; }
+    .icon-action.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
 
     /* Mode Pill + Composer Card */
     .mode-pills { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
@@ -94,7 +97,7 @@
     .composer-foot { display: flex; align-items: center; gap: 8px; }
     .send-circle { margin-left: auto; border: 0; background: #0f172a; color: #ffffff; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
 
-    .tools-menu { position: absolute; bottom: 56px; left: 12px; width: 270px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 6px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
+    .tools-menu { position: fixed; width: 270px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 6px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14); z-index: 60; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
     .menu-item { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; color: #0f172a; padding: 9px 10px; border-radius: 10px; font-size: 13px; text-align: left; cursor: pointer; }
     .menu-item:hover { background: #f1f5f9; }
     .menu-sep { border: 0; border-top: 1px solid #f1f5f9; margin: 4px 0; }
@@ -213,7 +216,7 @@
   <script>
     const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
     const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-    const IMAGE_MODEL = "Tongyi-MAI/Z-Image-Turbo";
+    const IMAGE_MODEL = "black-forest-labs/FLUX.1-schnell";
     const TOKEN_KEY = "gezehegn_auth_token";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const PERSONAL_KEY = "gezehegn_personal_mode";
@@ -425,6 +428,17 @@
       if (window.renderMathInElement) window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
     }
 
+    function makeIconBtn(label, title, onClick) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "icon-action";
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      b.addEventListener("click", onClick);
+      return b;
+    }
+
     function renderChat() {
       const s = getActiveSession();
       const q = searchEl.value.trim().toLowerCase();
@@ -442,13 +456,50 @@
         if (item.role === "bot" && item.text && !item.imageDataUrl) {
           const prevUser = s.messages.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div"); actions.className = "msg-actions";
+
+          const copyBtn = makeIconBtn("⧉", "Copy response", async () => {
+            await navigator.clipboard.writeText(item.text);
+            statusEl.textContent = "Copied response to clipboard.";
+          });
+
+          const speakBtn = makeIconBtn("🔊", "Read aloud", () => {
+            if (!("speechSynthesis" in window)) { statusEl.textContent = "Read aloud not supported."; return; }
+            if (window.speechSynthesis.speaking) { window.speechSynthesis.cancel(); speakBtn.classList.remove("active"); return; }
+            const utter = new SpeechSynthesisUtterance(item.text);
+            utter.onend = () => speakBtn.classList.remove("active");
+            speakBtn.classList.add("active");
+            window.speechSynthesis.speak(utter);
+          });
+
+          const upBtn = makeIconBtn("👍", "Good response", () => {
+            item.feedback = item.feedback === "up" ? null : "up";
+            saveState(); renderChat();
+          });
+          if (item.feedback === "up") upBtn.classList.add("active");
+
+          const downBtn = makeIconBtn("👎", "Bad response", () => {
+            item.feedback = item.feedback === "down" ? null : "down";
+            saveState(); renderChat();
+          });
+          if (item.feedback === "down") downBtn.classList.add("active");
+
+          const regenBtn = makeIconBtn("↻", "Regenerate response", async () => {
+            if (!prevUser || sendBtn.disabled) return;
+            s.messages.splice(item._idx, 1);
+            saveState(); renderChat();
+            promptEl.value = prevUser.text;
+            await sendChat();
+          });
+
           const docxBtn = document.createElement("button"); docxBtn.type = "button"; docxBtn.className = "pill-btn"; docxBtn.textContent = "Save DOCX";
           docxBtn.addEventListener("click", async () => {
             const res = await apiFetch("/export/docx", { method: "POST", body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: modelSelectEl.value }) });
             if (!res.ok) { statusEl.textContent = `DOCX failed (${res.status})`; return; }
             const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "gezehegn-ai-response.docx"; a.click(); URL.revokeObjectURL(url);
           });
-          actions.appendChild(docxBtn); div.appendChild(actions);
+
+          actions.append(copyBtn, speakBtn, upBtn, downBtn, regenBtn, docxBtn);
+          div.appendChild(actions);
         }
         chatEl.appendChild(div);
       }
@@ -472,11 +523,37 @@
       pendingTextContext.forEach((f, i) => add(f.name, () => { pendingTextContext.splice(i, 1); renderChips(); }));
     }
 
+    function positionToolsMenu() {
+      const rect = toolsBtn.getBoundingClientRect();
+      const pad = 12;
+      const menuWidth = Math.min(270, window.innerWidth - pad * 2);
+      toolsMenu.style.width = `${menuWidth}px`;
+      const menuHeight = toolsMenu.offsetHeight || 300;
+      let left = rect.left;
+      if (left + menuWidth > window.innerWidth - pad) left = Math.max(pad, window.innerWidth - menuWidth - pad);
+      let top = rect.top - menuHeight - 8;
+      if (top < pad) top = Math.min(window.innerHeight - menuHeight - pad, rect.bottom + 8);
+      if (top < pad) top = pad;
+      toolsMenu.style.left = `${left}px`;
+      toolsMenu.style.top = `${top}px`;
+      toolsMenu.style.maxHeight = `${Math.max(180, window.innerHeight - top - pad)}px`;
+    }
+
     SKILLS.forEach((sk) => { const b = document.createElement("button"); b.type = "button"; b.className = "menu-item"; b.textContent = sk.name; b.onclick = () => { activeSkill = sk; toolsMenu.classList.add("hidden"); renderChips(); }; skillsSubmenu.appendChild(b); });
-    toolsBtn.addEventListener("click", (e) => { e.stopPropagation(); toolsMenu.classList.toggle("hidden"); });
+    toolsBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opening = toolsMenu.classList.contains("hidden");
+      toolsMenu.classList.toggle("hidden", !opening);
+      if (opening) positionToolsMenu();
+    });
+    window.addEventListener("resize", () => { if (!toolsMenu.classList.contains("hidden")) positionToolsMenu(); });
     document.addEventListener("click", (e) => { if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) toolsMenu.classList.add("hidden"); });
     personalToggle.addEventListener("change", () => localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0"));
-    document.getElementById("menuSkillsBtn").addEventListener("click", (e) => { e.stopPropagation(); skillsSubmenu.classList.toggle("hidden"); });
+    document.getElementById("menuSkillsBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      skillsSubmenu.classList.toggle("hidden");
+      if (!toolsMenu.classList.contains("hidden")) positionToolsMenu();
+    });
     document.getElementById("menuImageBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); imageMode = true; renderChips(); promptEl.focus(); });
     document.getElementById("menuSourceBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
     document.getElementById("menuUploadBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); fileInput.click(); });
