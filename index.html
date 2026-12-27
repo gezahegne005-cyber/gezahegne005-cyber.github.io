@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f172a" />
-  <meta name="description" content="Gezehegn AI — text chat assistant powered by FastAPI and Gemini, with saved history sidebar, multi-format exports, and image generation currently disabled." />
+  <meta name="description" content="Gezehegn AI — text and image assistant powered by FastAPI, Gemini, and Hugging Face, with saved history sidebar and multi-format exports." />
   <meta name="robots" content="index, follow" />
   <meta property="og:title" content="Gezehegn AI" />
-  <meta property="og:description" content="Interactive AI chat assistant with sidebar history and document exports." />
+  <meta property="og:description" content="Interactive AI chat and image assistant with sidebar history and document exports." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://gezahegne005-cyber.github.io/" />
   <link rel="manifest" href="./manifest.json" />
@@ -63,6 +63,7 @@
     .body pre { background: #0f172a; border: 1px solid #334155; padding: 10px; border-radius: 8px; overflow-x: auto; margin: 8px 0; }
     .body pre code { background: transparent; padding: 0; }
     .body .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+    .body img.gen-img { display: block; max-width: 100%; width: auto; max-height: 520px; border-radius: 8px; border: 1px solid #334155; margin-top: 6px; }
     .msg-actions { display: flex; gap: 8px; margin-top: 10px; }
     .save-docx-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 12px; font-weight: 600; cursor: pointer; }
     .save-docx-btn:hover:not(:disabled) { background: #334155; }
@@ -70,7 +71,7 @@
     input[type="text"]#prompt { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
     button { padding: 9px 13px; border-radius: 8px; border: 0; cursor: pointer; font-weight: 600; font-size: 13px; }
     #sendBtn { background: #22c55e; color: #052e16; }
-    #imgBtn { background: #475569; color: #f8fafc; }
+    #imgBtn { background: #0284c7; color: #f8fafc; }
     .tool { background: #334155; color: #f8fafc; }
     .danger { background: #991b1b; color: #fef2f2; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -106,7 +107,7 @@
         <button id="toggleSidebarBtn" type="button">History</button>
         <h1>Gezehegn AI</h1>
       </div>
-      <div class="sub">Text chat is live. Image generation is currently disabled (501).</div>
+      <div class="sub">Text chat and image generation (FLUX.1-schnell) are live.</div>
       <div class="banner" id="status">Ready. History is saved locally in your browser.</div>
 
       <div class="toolbar">
@@ -122,9 +123,9 @@
       <div id="chat"></div>
 
       <div class="row">
-        <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything..." />
+        <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything or describe an image..." />
         <button id="sendBtn" type="button">Send</button>
-        <button id="imgBtn" type="button">Image (Disabled)</button>
+        <button id="imgBtn" type="button">Generate Image</button>
       </div>
     </main>
   </div>
@@ -132,6 +133,7 @@
   <script>
     const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
     const MODEL = "gemini-3.5-flash-lite";
+    const IMAGE_MODEL = "black-forest-labs/FLUX.1-schnell";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const LEGACY_KEY = "gezehegn_ai_history_v1";
 
@@ -190,7 +192,11 @@
     }
 
     function saveState() {
-      localStorage.setItem(SESSIONS_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(SESSIONS_KEY, JSON.stringify(state));
+      } catch {
+        statusEl.textContent = "Warning: Browser storage is full; image stays visible in this session.";
+      }
     }
 
     function getActiveSession() {
@@ -216,6 +222,11 @@
       renderChat();
     }
 
+    function isSafeImageSrc(src) {
+      return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(src) ||
+        /^https?:\/\//i.test(src);
+    }
+
     function normalizeMathAndMarkdown(rawText) {
       let text = String(rawText || "");
       text = text
@@ -237,12 +248,35 @@
         ? window.marked.parse(text, { gfm: true, breaks: true })
         : text.replace(/\n/g, "<br>");
 
-      const safeHtml = window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+      const safeHtml = window.DOMPurify
+        ? window.DOMPurify.sanitize(html, {
+            ADD_TAGS: ["img"],
+            ADD_ATTR: ["src", "alt", "class"],
+            ALLOW_DATA_ATTR: false
+          })
+        : html;
+
       return safeHtml.replace(/@@MATH_(\d+)@@/g, (_, i) => mathBlocks[Number(i)]);
     }
 
-    function renderAssistantContent(containerEl, rawText) {
-      containerEl.innerHTML = normalizeMathAndMarkdown(rawText);
+    function renderAssistantContent(containerEl, item) {
+      if (item.imageDataUrl && isSafeImageSrc(item.imageDataUrl)) {
+        const img = document.createElement("img");
+        img.className = "gen-img";
+        img.src = item.imageDataUrl;
+        img.alt = item.text || "Generated image";
+        containerEl.appendChild(img);
+        if (item.text) {
+          const cap = document.createElement("div");
+          cap.className = "meta";
+          cap.style.marginTop = "6px";
+          cap.textContent = item.text;
+          containerEl.appendChild(cap);
+        }
+        return;
+      }
+
+      containerEl.innerHTML = normalizeMathAndMarkdown(item.text);
       if (window.renderMathInElement) {
         window.renderMathInElement(containerEl, {
           delimiters: [
@@ -367,10 +401,10 @@
         const body = document.createElement("div");
         body.className = "body";
         if (item.role === "user") body.textContent = item.text;
-        else renderAssistantContent(body, item.text);
+        else renderAssistantContent(body, item);
         div.appendChild(body);
 
-        if (item.role === "bot" && item.text) {
+        if (item.role === "bot" && item.text && !item.imageDataUrl) {
           const prevUser = history.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div");
           actions.className = "msg-actions";
@@ -392,9 +426,9 @@
       chatEl.scrollTop = chatEl.scrollHeight;
     }
 
-    function addMessage(role, text) {
+    function addMessage(role, text, extra = {}) {
       const session = getActiveSession();
-      const entry = { role, text, timestamp: new Date().toISOString() };
+      const entry = { role, text, timestamp: new Date().toISOString(), ...extra };
       session.messages.push(entry);
       session.updatedAt = entry.timestamp;
       session.title = deriveTitle(session.messages);
@@ -493,20 +527,59 @@
       }
     }
 
-    async function checkImageEndpoint() {
+    async function generateImage() {
+      const prompt = promptEl.value.trim();
+      if (!prompt) {
+        statusEl.textContent = "Type an image description first.";
+        promptEl.focus();
+        return;
+      }
+
+      addMessage("user", `[Image] ${prompt}`);
+      promptEl.value = "";
+      sendBtn.disabled = true;
       imgBtn.disabled = true;
+
+      const started = performance.now();
+      const timer = setInterval(() => {
+        const sec = ((performance.now() - started) / 1000).toFixed(1);
+        statusEl.textContent = `Generating image... (${sec}s)`;
+      }, 200);
+
       try {
         const res = await fetch(`${BACKEND_URL}/image`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: "test", model: "black-forest-labs/FLUX.1-schnell" })
+          body: JSON.stringify({ prompt, model: IMAGE_MODEL })
         });
         const data = await res.json().catch(() => ({}));
-        addMessage("bot", res.status === 501 ? (data.detail || "Image generation is currently disabled.") : `Image endpoint returned ${res.status}.`);
+
+        if (!res.ok) {
+          addMessage("bot", `Error ${res.status}: ${data.detail || "Image generation failed."}`);
+          statusEl.textContent = `Image error (${res.status}).`;
+          return;
+        }
+
+        const dataUrl = data.image_data_url ||
+          (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
+
+        if (!dataUrl) {
+          addMessage("bot", "Image endpoint returned no image payload.");
+          statusEl.textContent = "No image returned.";
+          return;
+        }
+
+        addMessage("bot", `Generated with ${data.model || IMAGE_MODEL}`, { imageDataUrl: dataUrl });
+        const totalSec = ((performance.now() - started) / 1000).toFixed(1);
+        statusEl.textContent = `Image ready in ${totalSec}s.`;
       } catch (err) {
         addMessage("bot", `Network error: ${err.message}`);
+        statusEl.textContent = "Image request failed.";
       } finally {
+        clearInterval(timer);
+        sendBtn.disabled = false;
         imgBtn.disabled = false;
+        promptEl.focus();
       }
     }
 
@@ -567,7 +640,7 @@
     document.getElementById("expPdf").addEventListener("click", () => window.print());
 
     sendBtn.addEventListener("click", sendChat);
-    imgBtn.addEventListener("click", checkImageEndpoint);
+    imgBtn.addEventListener("click", generateImage);
     promptEl.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 
     renderSidebar();
