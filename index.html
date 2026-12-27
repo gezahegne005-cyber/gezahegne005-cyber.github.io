@@ -37,10 +37,13 @@
     .auth-err { color: #b91c1c; font-size: 13px; min-height: 18px; }
 
     .layout { display: grid; grid-template-columns: 265px 1fr; gap: 16px; align-items: start; }
-    .sidebar { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 780px; position: sticky; top: 16px; overflow-y: auto; }
+    .sidebar { position: relative; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 780px; position: sticky; top: 16px; overflow-y: auto; }
     .sidebar-top { display: flex; gap: 8px; align-items: center; }
     .sidebar-title { font-weight: 700; font-size: 14px; flex: 1; color: #0f172a; }
     #newChatBtn { background: #16a34a; color: #ffffff; padding: 7px 10px; border-radius: 8px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .sidebar-tools-row { display: flex; gap: 6px; align-items: center; }
+    #sidebarToolsBtn { flex: 1; background: #e2e8f0; color: #0f172a; padding: 8px 10px; border-radius: 8px; text-align: left; }
+    #sidebarToolsBtn:hover { background: #cbd5e1; }
     .history-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 120px; padding-right: 2px; }
     .hist-item { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; cursor: pointer; text-align: left; }
     .hist-item:hover { border-color: #94a3b8; }
@@ -91,10 +94,10 @@
 
     .composer { position: relative; margin-top: 12px; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .sidebar .chips { margin-bottom: 0; }
     .chip { display: inline-flex; align-items: center; gap: 6px; background: #eff6ff; border: 1px solid #2563eb; color: #1e3a8a; padding: 4px 9px; border-radius: 999px; font-size: 12px; }
     .chip button { background: transparent; color: #1e3a8a; border: 0; padding: 0; font-size: 12px; cursor: pointer; }
-    #toolsBtn { background: #e2e8f0; color: #0f172a; font-size: 18px; line-height: 1; padding: 0 13px; border-radius: 8px; }
-    .tools-menu { position: absolute; bottom: 52px; left: 0; width: 270px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
+    .tools-menu { position: fixed; width: 270px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14); z-index: 100; display: flex; flex-direction: column; gap: 2px; }
     .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; color: #0f172a; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: left; }
     .menu-item:hover { background: #f1f5f9; }
     .menu-sep { border: 0; border-top: 1px solid #e2e8f0; margin: 4px 0; }
@@ -119,12 +122,13 @@
     @media (max-width: 820px) {
       .layout { grid-template-columns: 1fr; }
       #toggleSidebarBtn { display: inline-block; }
-      .sidebar { position: static; max-height: 260px; }
+      .sidebar { position: static; max-height: 260px; overflow-y: auto; }
       .sidebar.collapsed { display: none; }
     }
   </style>
 </head>
 <body>
+  <!-- Login / Register Gate -->
   <section id="authGate" class="auth-wrap">
     <form id="authForm" class="auth-card">
       <h2>Gezehegn AI Sign In</h2>
@@ -140,6 +144,7 @@
     </form>
   </section>
 
+  <!-- Protected App -->
   <div id="appLayout" class="layout hidden">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
@@ -147,6 +152,12 @@
         <button id="newChatBtn" type="button">+ New Chat</button>
       </div>
       <input id="historySearch" class="search" type="search" placeholder="Filter chats..." />
+
+      <div class="sidebar-tools-row">
+        <button id="sidebarToolsBtn" type="button" aria-expanded="false" aria-controls="toolsMenu">... Tools</button>
+      </div>
+      <div id="activeChips" class="chips"></div>
+
       <div class="toolbar">
         <select id="modelSelect" class="model-select" title="Model">
           <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
@@ -161,6 +172,7 @@
         <button id="expCsv" class="tool" type="button">Export CSV</button>
         <button id="expPdf" class="tool" type="button">Print / Save PDF</button>
       </div>
+
       <div class="history-list" id="historyList"></div>
     </aside>
 
@@ -204,9 +216,7 @@
       <div id="chat"></div>
 
       <div class="composer">
-        <div id="activeChips" class="chips"></div>
-
-        <div id="toolsMenu" class="tools-menu hidden">
+        <div id="toolsMenu" class="tools-menu hidden" role="menu">
           <button id="menuScreenBtn" class="menu-item" type="button">Select from screen</button>
           <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
           <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
@@ -228,7 +238,6 @@
         <input id="fileInput" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,image/png,image/jpeg,image/webp" hidden />
 
         <div class="row" style="margin-top:0;">
-          <button id="toolsBtn" type="button" title="Tools">+</button>
           <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything..." />
           <button id="sendBtn" type="button">Send</button>
         </div>
@@ -266,6 +275,7 @@
 
     const sidebarEl = document.getElementById("sidebar");
     const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
+    const sidebarToolsBtn = document.getElementById("sidebarToolsBtn");
     const newChatBtn = document.getElementById("newChatBtn");
     const historySearchEl = document.getElementById("historySearch");
     const historyListEl = document.getElementById("historyList");
@@ -276,7 +286,6 @@
     const sendBtn = document.getElementById("sendBtn");
     const clearBtn = document.getElementById("clearBtn");
     const statusEl = document.getElementById("status");
-    const toolsBtn = document.getElementById("toolsBtn");
     const toolsMenu = document.getElementById("toolsMenu");
     const activeChipsEl = document.getElementById("activeChips");
     const fileInput = document.getElementById("fileInput");
@@ -563,20 +572,56 @@
       pendingTextContext.forEach((f, i) => add(f.name, () => { pendingTextContext.splice(i, 1); renderChips(); }));
     }
 
+    function positionToolsMenu() {
+      const rect = sidebarToolsBtn.getBoundingClientRect();
+      const menuWidth = 270;
+      let left = rect.right + 8;
+      if (left + menuWidth > window.innerWidth - 12) {
+        left = Math.max(12, rect.left);
+      }
+      const top = Math.min(window.innerHeight - 320, Math.max(12, rect.top));
+      toolsMenu.style.left = `${left}px`;
+      toolsMenu.style.top = `${top}px`;
+    }
+
+    function closeToolsMenu() {
+      toolsMenu.classList.add("hidden");
+      sidebarToolsBtn.setAttribute("aria-expanded", "false");
+    }
+
     SKILLS.forEach((sk) => {
       const b = document.createElement("button"); b.type = "button"; b.className = "menu-item"; b.textContent = sk.name;
-      b.onclick = () => { activeSkill = sk; toolsMenu.classList.add("hidden"); renderChips(); };
+      b.onclick = () => { activeSkill = sk; closeToolsMenu(); renderChips(); };
       skillsSubmenu.appendChild(b);
     });
-    toolsBtn.addEventListener("click", (e) => { e.stopPropagation(); toolsMenu.classList.toggle("hidden"); });
-    document.addEventListener("click", (e) => { if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) toolsMenu.classList.add("hidden"); });
+
+    sidebarToolsBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpening = toolsMenu.classList.contains("hidden");
+      if (isOpening) {
+        positionToolsMenu();
+        toolsMenu.classList.remove("hidden");
+        sidebarToolsBtn.setAttribute("aria-expanded", "true");
+      } else {
+        closeToolsMenu();
+      }
+    });
+    window.addEventListener("resize", () => { if (!toolsMenu.classList.contains("hidden")) positionToolsMenu(); });
+    window.addEventListener("scroll", () => { if (!toolsMenu.classList.contains("hidden")) positionToolsMenu(); }, true);
+    document.addEventListener("click", (e) => {
+      if (!toolsMenu.contains(e.target) && e.target !== sidebarToolsBtn) closeToolsMenu();
+    });
+    personalToggle.addEventListener("change", () => {
+      localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0");
+    });
+
     document.getElementById("menuSkillsBtn").addEventListener("click", (e) => { e.stopPropagation(); skillsSubmenu.classList.toggle("hidden"); });
-    document.getElementById("menuImageBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); imageMode = true; renderChips(); promptEl.focus(); });
-    document.getElementById("menuSourceBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
-    document.getElementById("menuUploadBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); fileInput.click(); });
-    document.getElementById("menuNewChatBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); newChatBtn.click(); });
+    document.getElementById("menuImageBtn").addEventListener("click", () => { closeToolsMenu(); imageMode = true; renderChips(); promptEl.focus(); });
+    document.getElementById("menuSourceBtn").addEventListener("click", () => { closeToolsMenu(); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
+    document.getElementById("menuUploadBtn").addEventListener("click", () => { closeToolsMenu(); fileInput.click(); });
+    document.getElementById("menuNewChatBtn").addEventListener("click", () => { closeToolsMenu(); newChatBtn.click(); });
     document.getElementById("menuScreenBtn").addEventListener("click", async () => {
-      toolsMenu.classList.add("hidden");
+      closeToolsMenu();
       try {
         const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
         const video = document.createElement("video"); video.srcObject = stream; await video.play();
