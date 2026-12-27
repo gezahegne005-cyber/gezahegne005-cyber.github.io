@@ -45,6 +45,7 @@
     .banner { background: #1e293b; border: 1px solid #334155; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; color: #cbd5e1; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
     .search { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #020617; color: #fff; font-size: 13px; }
+    .model-select { padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #020617; color: #e2e8f0; font-size: 13px; }
     #chat { height: 480px; overflow-y: auto; border: 1px solid #334155; border-radius: 10px; padding: 14px; background: #020617; display: flex; flex-direction: column; gap: 12px; }
     .msg { padding: 12px 14px; border-radius: 10px; max-width: 88%; line-height: 1.55; overflow-wrap: anywhere; }
     .user { background: #2563eb; color: #fff; align-self: flex-end; white-space: pre-wrap; }
@@ -62,18 +63,21 @@
     .body code { background: #0f172a; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
     .body pre { background: #0f172a; border: 1px solid #334155; padding: 10px; border-radius: 8px; overflow-x: auto; margin: 8px 0; }
     .body pre code { background: transparent; padding: 0; }
+    .body table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+    .body th, .body td { border: 1px solid #334155; padding: 6px 8px; text-align: left; }
+    .body th { background: #0f172a; }
     .body .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
     .body img.gen-img { display: block; max-width: 100%; width: auto; max-height: 520px; border-radius: 8px; border: 1px solid #334155; margin-top: 6px; }
-    .msg-actions { display: flex; gap: 8px; margin-top: 10px; }
-    .save-docx-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .save-docx-btn:hover:not(:disabled) { background: #334155; }
+    .msg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .action-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .action-btn:hover:not(:disabled) { background: #334155; }
 
     .composer { position: relative; margin-top: 12px; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
     .chip { display: inline-flex; align-items: center; gap: 6px; background: #1e293b; border: 1px solid #38bdf8; color: #e2e8f0; padding: 4px 9px; border-radius: 999px; font-size: 12px; }
     .chip button { background: transparent; color: #94a3b8; border: 0; padding: 0; font-size: 12px; cursor: pointer; }
     #toolsBtn { background: #334155; color: #f8fafc; font-size: 18px; line-height: 1; padding: 0 13px; border-radius: 8px; }
-    .tools-menu { position: absolute; bottom: 52px; left: 0; width: 260px; background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
+    .tools-menu { position: absolute; bottom: 52px; left: 0; width: 270px; background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
     .tools-menu.hidden, .skills-submenu.hidden { display: none; }
     .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; color: #e2e8f0; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: left; }
     .menu-item:hover { background: #1e293b; }
@@ -129,6 +133,11 @@
       <div class="banner" id="status">Ready. History is saved locally in your browser.</div>
 
       <div class="toolbar">
+        <select id="modelSelect" class="model-select" title="Model">
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
+          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+        </select>
         <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
         <button id="clearBtn" class="danger" type="button">Clear Chat</button>
         <button id="expTxt" class="tool" type="button">Export TXT</button>
@@ -146,6 +155,7 @@
         <div id="toolsMenu" class="tools-menu hidden">
           <button id="menuScreenBtn" class="menu-item" type="button">Select from screen</button>
           <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
+          <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
           <hr class="menu-sep" />
           <button id="menuImageBtn" class="menu-item" type="button">Create image</button>
           <label class="menu-item" style="cursor:pointer;">
@@ -174,8 +184,8 @@
 
   <script>
     const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
-    const MODEL = "gemini-3.5-flash-lite";
-    const IMAGE_MODEL = "stabilityai/stable-diffusion-xl-base-1.0";
+    const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+    const IMAGE_MODEL = "Tongyi-MAI/Z-Image-Turbo";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const LEGACY_KEY = "gezehegn_ai_history_v1";
     const PERSONAL_KEY = "gezehegn_personal_mode";
@@ -186,6 +196,7 @@
     const historySearchEl = document.getElementById("historySearch");
     const historyListEl = document.getElementById("historyList");
 
+    const modelSelectEl = document.getElementById("modelSelect");
     const chatEl = document.getElementById("chat");
     const promptEl = document.getElementById("prompt");
     const searchEl = document.getElementById("searchBox");
@@ -214,8 +225,13 @@
     let lastRender = 0;
     let pendingAttachments = [];
     let pendingTextContext = [];
+    let pendingSources = [];
     let activeSkill = null;
     let imageMode = false;
+
+    function getModel() {
+      return modelSelectEl.value || DEFAULT_MODEL;
+    }
 
     function createSession(messages = []) {
       const now = new Date().toISOString();
@@ -313,7 +329,7 @@
 
       const safeHtml = window.DOMPurify
         ? window.DOMPurify.sanitize(html, {
-            ADD_TAGS: ["img"],
+            ADD_TAGS: ["img", "table", "thead", "tbody", "tr", "th", "td"],
             ADD_ATTR: ["src", "alt", "class"],
             ALLOW_DATA_ATTR: false
           })
@@ -471,17 +487,47 @@
           const prevUser = history.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div");
           actions.className = "msg-actions";
+
+          const copyBtn = document.createElement("button");
+          copyBtn.type = "button";
+          copyBtn.className = "action-btn";
+          copyBtn.textContent = "Copy";
+          copyBtn.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(item.text);
+              copyBtn.textContent = "Copied";
+              setTimeout(() => { copyBtn.textContent = "Copy"; }, 1200);
+            } catch {
+              statusEl.textContent = "Could not copy to clipboard.";
+            }
+          });
+
           const docxBtn = document.createElement("button");
           docxBtn.type = "button";
-          docxBtn.className = "save-docx-btn";
+          docxBtn.className = "action-btn";
           docxBtn.textContent = "Save DOCX";
           docxBtn.addEventListener("click", () => {
             downloadReplyDocx(
-              { prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: MODEL },
+              { prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: item.model || getModel() },
               docxBtn
             );
           });
+
+          actions.appendChild(copyBtn);
           actions.appendChild(docxBtn);
+
+          if (prevUser) {
+            const regenBtn = document.createElement("button");
+            regenBtn.type = "button";
+            regenBtn.className = "action-btn";
+            regenBtn.textContent = "Regenerate";
+            regenBtn.addEventListener("click", () => {
+              promptEl.value = prevUser.text;
+              sendChat();
+            });
+            actions.appendChild(regenBtn);
+          }
+
           div.appendChild(actions);
         }
         chatEl.appendChild(div);
@@ -510,8 +556,11 @@
 
     function renderChips() {
       activeChipsEl.innerHTML = "";
-      if (imageMode) addChip("Mode: Create image", () => { imageMode = false; renderChips(); });
+      if (imageMode) addChip(`Mode: Image (${IMAGE_MODEL})`, () => { imageMode = false; renderChips(); });
       if (activeSkill) addChip(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
+      pendingSources.forEach((src, idx) =>
+        addChip(`Source: ${src}`, () => { pendingSources.splice(idx, 1); renderChips(); })
+      );
       pendingAttachments.forEach((att, idx) =>
         addChip(att.name, () => { pendingAttachments.splice(idx, 1); renderChips(); })
       );
@@ -609,12 +658,22 @@
       statusEl.textContent = "File(s) attached.";
     });
 
+    document.getElementById("menuSourceBtn").addEventListener("click", () => {
+      toolsMenu.classList.add("hidden");
+      const src = window.prompt("Enter a source reference or URL:");
+      if (src && src.trim()) {
+        pendingSources.push(src.trim());
+        renderChips();
+        statusEl.textContent = "Source added.";
+      }
+    });
+
     document.getElementById("menuImageBtn").addEventListener("click", () => {
       toolsMenu.classList.add("hidden");
       imageMode = true;
       renderChips();
       promptEl.focus();
-      statusEl.textContent = "Image mode active. Describe the image and press Send.";
+      statusEl.textContent = `Image mode active (${IMAGE_MODEL}). Describe the image and press Send.`;
     });
 
     personalToggle.addEventListener("change", () => {
@@ -682,9 +741,10 @@
       if (imageMode) {
         imageMode = false;
         renderChips();
-        return generateImage();
+        return generateImage(prompt);
       }
 
+      const selectedModel = getModel();
       const extraText = pendingTextContext
         .map((f) => `\n[Attached file: ${f.name}]\n${f.text}`)
         .join("\n");
@@ -692,10 +752,11 @@
       const contextualPrompt = buildPromptWithContext(prompt) + extraText;
       const bodyPayload = {
         prompt: contextualPrompt,
-        model: MODEL,
+        model: selectedModel,
         personal_mode: personalToggle.checked,
         skill_instruction: activeSkill ? activeSkill.instruction : null,
-        attachments: pendingAttachments
+        attachments: pendingAttachments,
+        sources: pendingSources
       };
 
       const displayLabel = pendingAttachments.length || pendingTextContext.length
@@ -703,10 +764,11 @@
         : prompt;
 
       addMessage("user", displayLabel);
-      const botEntry = addMessage("bot", "");
+      const botEntry = addMessage("bot", "", { model: selectedModel });
       promptEl.value = "";
       pendingAttachments = [];
       pendingTextContext = [];
+      pendingSources = [];
       renderChips();
       sendBtn.disabled = true;
 
@@ -741,8 +803,8 @@
       }
     }
 
-    async function generateImage() {
-      const prompt = promptEl.value.trim();
+    async function generateImage(existingPrompt = "") {
+      const prompt = (existingPrompt || promptEl.value).trim();
       if (!prompt) {
         statusEl.textContent = "Type an image description first.";
         promptEl.focus();
