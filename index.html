@@ -620,14 +620,74 @@
     }
 
     async function generateImage(promptText) {
-      addMessage("user", `[Image] ${promptText}`); promptEl.value = ""; sendBtn.disabled = true;
+      const cleanPrompt = String(promptText || "").trim();
+      if (!cleanPrompt) {
+        statusEl.textContent = "Enter an image prompt first.";
+        promptEl.focus();
+        return;
+      }
+      if (sendBtn.disabled) return;
+
+      addMessage("user", `[Image] ${cleanPrompt}`);
+      promptEl.value = "";
+      sendBtn.disabled = true;
+      statusEl.textContent = `Generating image (${IMAGE_MODEL})...`;
+
+      const formatDetail = (detail, fallbackStatus) => {
+        if (!detail) return `Request failed (${fallbackStatus}).`;
+        if (typeof detail === "string") return detail;
+        if (Array.isArray(detail)) {
+          return detail
+            .map((err) => {
+              if (typeof err === "string") return err;
+              const loc = Array.isArray(err?.loc) ? err.loc.join(".") : "";
+              return loc ? `${loc}: ${err.msg || JSON.stringify(err)}` : (err?.msg || JSON.stringify(err));
+            })
+            .join(" | ");
+        }
+        return JSON.stringify(detail);
+      };
+
       try {
-        const res = await apiFetch("/image", { method: "POST", body: JSON.stringify({ prompt: promptText, model: IMAGE_MODEL }) });
-        const d = await res.json().catch(() => ({}));
-        if (!res.ok) { addMessage("bot", `Error ${res.status}: ${d.detail || "Image failed"}`); return; }
-        const url = d.image_data_url || (d.image_base64 ? `data:${d.mime_type || "image/png"};base64,${d.image_base64}` : "");
-        addMessage("bot", `Generated with ${d.model || IMAGE_MODEL}`, { imageDataUrl: url });
-      } finally { sendBtn.disabled = false; promptEl.focus(); }
+        const res = await apiFetch("/image", {
+          method: "POST",
+          body: JSON.stringify({ prompt: cleanPrompt, model: IMAGE_MODEL })
+        });
+
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          data = { detail: rawText };
+        }
+
+        if (!res.ok) {
+          const reason = formatDetail(data.detail ?? data.error ?? data.message, res.status);
+          statusEl.textContent = `Image error ${res.status}: ${reason}`;
+          addMessage("bot", `**Image Error (${res.status}):** ${reason}`);
+          return;
+        }
+
+        const url =
+          data.image_data_url ||
+          (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
+
+        if (!url) {
+          statusEl.textContent = "Image response had no image data.";
+          addMessage("bot", "**Image Error:** Response returned 200 OK without image data.");
+          return;
+        }
+
+        statusEl.textContent = "Image generated.";
+        addMessage("bot", `Generated with ${data.model || IMAGE_MODEL}`, { imageDataUrl: url });
+      } catch (err) {
+        statusEl.textContent = `Network error: ${err.message}`;
+        addMessage("bot", `**Network Error:** ${err.message}`);
+      } finally {
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
     }
 
     function startNewChat() { const f = createSession(); state.sessions.unshift(f); state.activeId = f.id; saveState(); renderSidebar(); renderChat(); closeDrawer(); }
