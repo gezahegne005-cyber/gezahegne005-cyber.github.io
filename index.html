@@ -4,13 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="Gezehegn AI — text and image assistant powered by FastAPI, Gemini, and Hugging Face, with saved history sidebar and multi-format exports." />
-  <meta name="robots" content="index, follow" />
-  <meta property="og:title" content="Gezehegn AI" />
-  <meta property="og:description" content="Interactive AI chat and image assistant with sidebar history and document exports." />
-  <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://gezahegne005-cyber.github.io/" />
-  <link rel="manifest" href="./manifest.json" />
+  <meta name="description" content="Gezehegn AI — text and image assistant powered by FastAPI, Gemini, and Hugging Face, with saved history drawer and multi-format exports." />
   <title>Gezehegn AI</title>
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
@@ -21,114 +15,93 @@
 
   <style>
     * { box-sizing: border-box; }
-    body { font-family: system-ui, Arial, sans-serif; max-width: 1240px; margin: 20px auto; padding: 0 14px; background: #f8fafc; color: #0f172a; }
+    html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, Arial, sans-serif; color: #0f172a; background: radial-gradient(circle at 65% 88%, rgba(59, 130, 246, 0.16), transparent 45%), radial-gradient(circle at 20% 80%, rgba(14, 165, 233, 0.10), transparent 40%), #ffffff; }
     .hidden { display: none !important; }
 
     /* Auth Gate */
-    .auth-wrap { min-height: 80vh; display: flex; align-items: center; justify-content: center; }
-    .auth-card { width: 100%; max-width: 400px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.06); }
-    .auth-card h2 { margin: 0; font-size: 20px; color: #0f172a; }
+    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .auth-card { width: 100%; max-width: 400px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08); }
+    .auth-card h2 { margin: 0; font-size: 20px; }
     .auth-card p { margin: 0; color: #475569; font-size: 13px; }
     .auth-tabs { display: flex; gap: 8px; }
-    .auth-tabs button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #334155; cursor: pointer; font-weight: 600; }
-    .auth-tabs button.active { background: #2563eb; color: #ffffff; border-color: #2563eb; }
-    .auth-card input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; }
-    .auth-submit { background: #16a34a; color: #ffffff; padding: 10px; border-radius: 8px; border: 0; font-weight: 700; cursor: pointer; }
+    .auth-tabs button { flex: 1; padding: 8px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f1f5f9; color: #334155; cursor: pointer; font-weight: 600; }
+    .auth-tabs button.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    .auth-card input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; }
+    .auth-submit { background: #2563eb; color: #ffffff; padding: 10px; border-radius: 999px; border: 0; font-weight: 700; cursor: pointer; }
     .auth-err { color: #b91c1c; font-size: 13px; min-height: 18px; }
 
-    .layout { display: grid; grid-template-columns: 265px 1fr; gap: 16px; align-items: start; }
-    .sidebar { position: relative; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 780px; position: sticky; top: 16px; overflow-y: auto; }
-    .sidebar-top { display: flex; gap: 8px; align-items: center; }
-    .sidebar-title { font-weight: 700; font-size: 14px; flex: 1; color: #0f172a; }
-    #newChatBtn { background: #16a34a; color: #ffffff; padding: 7px 10px; border-radius: 8px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; }
-    .sidebar-tools-row { display: flex; gap: 6px; align-items: center; }
-    #sidebarToolsBtn { flex: 1; background: #e2e8f0; color: #0f172a; padding: 8px 10px; border-radius: 8px; text-align: left; }
-    #sidebarToolsBtn:hover { background: #cbd5e1; }
-    .history-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 120px; padding-right: 2px; }
-    .hist-item { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; cursor: pointer; text-align: left; }
-    .hist-item:hover { border-color: #94a3b8; }
-    .hist-item.active { background: #eff6ff; border-color: #2563eb; }
-    .hist-main { flex: 1; min-width: 0; }
-    .hist-title { font-size: 13px; font-weight: 600; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .hist-date { font-size: 11px; color: #64748b; margin-top: 2px; }
-    .hist-del { background: transparent; color: #64748b; border: 0; padding: 4px 6px; border-radius: 6px; font-size: 12px; cursor: pointer; }
-    .hist-del:hover { background: #fee2e2; color: #991b1b; }
+    /* Top Bar */
+    .topbar { height: 58px; padding: 0 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(10px); }
+    .icon-btn { width: 38px; height: 38px; border-radius: 999px; border: 0; background: transparent; color: #0f172a; font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .icon-btn:hover { background: #f1f5f9; }
+    .brand { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+    .model-select { border: 0; background: transparent; color: #64748b; font-size: 14px; font-weight: 500; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+    .model-select:hover { background: #f1f5f9; color: #0f172a; }
+    .spacer { flex: 1; }
+    .user-chip { font-size: 12px; color: #475569; padding: 5px 10px; border-radius: 999px; background: #f1f5f9; }
+    .pill-btn { border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .pill-btn:hover { background: #f8fafc; }
+    .pill-btn.danger { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
 
-    .main { min-width: 0; }
-    .header-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    h1 { margin: 0 0 4px; flex: 1; color: #0f172a; }
-    .user-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #334155; }
-    #toggleSidebarBtn { display: none; background: #e2e8f0; color: #0f172a; padding: 7px 10px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; }
-    .sub { color: #475569; font-size: 14px; margin-bottom: 12px; }
-    .banner { background: #ffffff; border: 1px solid #cbd5e1; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; color: #1e293b; }
+    /* Slide-over History Drawer */
+    .backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.25); z-index: 35; }
+    .drawer { position: fixed; top: 0; left: 0; bottom: 0; width: 300px; background: #ffffff; border-right: 1px solid #e2e8f0; z-index: 40; padding: 14px; display: flex; flex-direction: column; gap: 10px; transform: translateX(-100%); transition: transform 0.2s ease; }
+    .drawer.open { transform: translateX(0); }
+    .drawer-top { display: flex; align-items: center; gap: 8px; }
+    .drawer-top strong { flex: 1; font-size: 14px; }
+    .search { width: 100%; padding: 8px 12px; border-radius: 12px; border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 13px; }
+    .history-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; flex: 1; }
+    .hist-item { display: flex; align-items: center; gap: 6px; padding: 9px 10px; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; cursor: pointer; }
+    .hist-item.active { background: #eff6ff; border-color: #93c5fd; }
+    .hist-main { flex: 1; min-width: 0; }
+    .hist-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hist-date { font-size: 11px; color: #64748b; }
+    .hist-del { border: 0; background: transparent; color: #64748b; cursor: pointer; border-radius: 6px; padding: 4px 6px; }
+    .drawer-exports { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
 
     /* Admin Panel */
-    .admin-panel { background: #ffffff; border: 1px solid #2563eb; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
-    .admin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; color: #0f172a; }
-    .admin-table-wrap { overflow-x: auto; }
+    .admin-panel { max-width: 820px; margin: 10px auto 0; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 16px; padding: 14px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06); }
+    .admin-table-wrap { overflow-x: auto; margin-top: 8px; }
     table.admin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    table.admin-table th, table.admin-table td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-    table.admin-table th { background: #f1f5f9; color: #0f172a; }
-    table.admin-table input[type="number"] { width: 72px; padding: 4px 6px; border-radius: 6px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; }
-    table.admin-table select { padding: 4px 6px; border-radius: 6px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; }
+    table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; }
 
-    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
-    .sidebar .toolbar { flex-direction: column; align-items: stretch; gap: 6px; margin-bottom: 0; }
-    .sidebar .search, .sidebar .model-select, .sidebar .toolbar button { width: 100%; min-width: 0; }
-    .search { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 8px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; font-size: 13px; }
-    .model-select { padding: 8px 10px; border-radius: 8px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; font-size: 13px; }
-    #chat { height: 460px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; background: #ffffff; display: flex; flex-direction: column; gap: 12px; }
-    .msg { padding: 12px 14px; border-radius: 10px; max-width: 88%; line-height: 1.55; overflow-wrap: anywhere; }
-    .user { background: #2563eb; color: #ffffff; align-self: flex-end; white-space: pre-wrap; }
-    .bot { background: #f1f5f9; color: #0f172a; border: 1px solid #e2e8f0; align-self: flex-start; }
-    .meta { font-size: 11px; opacity: 0.78; margin-bottom: 6px; }
-    .body h1, .body h2, .body h3 { margin: 12px 0 6px; line-height: 1.3; color: #0f172a; }
-    .body p { margin: 0 0 8px; }
-    .body p:last-child { margin-bottom: 0; }
-    .body ul, .body ol { margin: 4px 0 10px; padding-left: 22px; }
-    .body pre { background: #f8fafc; border: 1px solid #cbd5e1; padding: 10px; border-radius: 8px; overflow-x: auto; margin: 8px 0; color: #0f172a; }
-    .body img.gen-img { display: block; max-width: 100%; width: auto; max-height: 520px; border-radius: 8px; border: 1px solid #cbd5e1; margin-top: 6px; }
-    .msg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-    .action-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .action-btn:hover { background: #e2e8f0; }
+    /* Center Stage */
+    .stage { min-height: calc(100vh - 58px); display: flex; flex-direction: column; max-width: 820px; margin: 0 auto; padding: 0 16px 24px; }
+    #chat { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 16px 0; overflow-y: auto; }
+    .welcome { margin: auto; text-align: center; padding: 48px 12px; }
+    .sparkle { font-size: 30px; background: linear-gradient(135deg, #2563eb, #ec4899, #f59e0b); -webkit-background-clip: text; color: transparent; display: inline-block; margin-bottom: 10px; }
+    .welcome h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); font-weight: 500; letter-spacing: -0.02em; }
 
-    .composer { position: relative; margin-top: 12px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
-    .sidebar .chips { margin-bottom: 0; }
-    .chip { display: inline-flex; align-items: center; gap: 6px; background: #eff6ff; border: 1px solid #2563eb; color: #1e3a8a; padding: 4px 9px; border-radius: 999px; font-size: 12px; }
-    .chip button { background: transparent; color: #1e3a8a; border: 0; padding: 0; font-size: 12px; cursor: pointer; }
-    .tools-menu { position: fixed; width: 270px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14); z-index: 100; display: flex; flex-direction: column; gap: 2px; }
-    .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; color: #0f172a; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: left; }
+    .msg { padding: 12px 16px; border-radius: 18px; max-width: 86%; line-height: 1.55; overflow-wrap: anywhere; }
+    .user { background: #e8f0fe; color: #0f172a; align-self: flex-end; white-space: pre-wrap; }
+    .bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; align-self: flex-start; }
+    .meta { font-size: 11px; color: #64748b; margin-bottom: 6px; }
+    .body img.gen-img { display: block; max-width: 100%; max-height: 500px; border-radius: 12px; margin-top: 6px; }
+    .msg-actions { margin-top: 8px; display: flex; gap: 8px; }
+
+    /* Mode Pill + Composer Card */
+    .mode-pills { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
+    .mode-pill { border: 0; background: transparent; color: #475569; padding: 7px 16px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .mode-pill.active { background: #ffffff; color: #0f172a; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08); }
+
+    .composer-card { position: relative; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 28px; padding: 12px 16px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06); }
+    .composer-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #64748b; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; margin-bottom: 8px; gap: 8px; }
+    .composer-meta button { border: 0; background: transparent; color: #0f172a; font-weight: 600; cursor: pointer; padding: 0; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 10px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
+    .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; }
+    #prompt { width: 100%; border: 0; outline: none; font-size: 15px; color: #0f172a; background: transparent; padding: 4px 0 10px; }
+    .composer-foot { display: flex; align-items: center; gap: 8px; }
+    .send-circle { margin-left: auto; border: 0; background: #0f172a; color: #ffffff; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+    .tools-menu { position: absolute; bottom: 56px; left: 12px; width: 270px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 6px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
+    .menu-item { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; color: #0f172a; padding: 9px 10px; border-radius: 10px; font-size: 13px; text-align: left; cursor: pointer; }
     .menu-item:hover { background: #f1f5f9; }
-    .menu-sep { border: 0; border-top: 1px solid #e2e8f0; margin: 4px 0; }
-    .skills-submenu { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; margin-top: 2px; }
-    .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
-    .switch input { opacity: 0; width: 0; height: 0; }
-    .slider { position: absolute; cursor: pointer; inset: 0; background: #94a3b8; border-radius: 999px; transition: 0.2s; }
-    .slider:before { position: absolute; content: ""; height: 12px; width: 12px; left: 3px; bottom: 3px; background: #ffffff; border-radius: 50%; transition: 0.2s; }
-    .switch input:checked + .slider { background: #16a34a; }
-    .switch input:checked + .slider:before { transform: translateX(16px); }
-
-    .row { display: flex; gap: 8px; margin-top: 12px; }
-    input[type="text"]#prompt { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; }
-    button { padding: 9px 13px; border-radius: 8px; border: 0; cursor: pointer; font-weight: 600; font-size: 13px; }
-    #sendBtn { background: #16a34a; color: #ffffff; }
-    .tool { background: #e2e8f0; color: #0f172a; }
-    .tool:hover { background: #cbd5e1; }
-    .danger { background: #dc2626; color: #ffffff; }
-    .danger:hover { background: #b91c1c; }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
-
-    @media (max-width: 820px) {
-      .layout { grid-template-columns: 1fr; }
-      #toggleSidebarBtn { display: inline-block; }
-      .sidebar { position: static; max-height: 260px; overflow-y: auto; }
-      .sidebar.collapsed { display: none; }
-    }
+    .menu-sep { border: 0; border-top: 1px solid #f1f5f9; margin: 4px 0; }
+    .skills-submenu { display: flex; flex-direction: column; padding-left: 10px; }
   </style>
 </head>
 <body>
-  <!-- Login / Register Gate -->
   <section id="authGate" class="auth-wrap">
     <form id="authForm" class="auth-card">
       <h2>Gezehegn AI Sign In</h2>
@@ -144,102 +117,94 @@
     </form>
   </section>
 
-  <!-- Protected App -->
-  <div id="appLayout" class="layout hidden">
-    <aside class="sidebar" id="sidebar">
-      <div class="sidebar-top">
-        <div class="sidebar-title">History</div>
-        <button id="newChatBtn" type="button">+ New Chat</button>
+  <div id="appShell" class="hidden">
+    <div id="drawerBackdrop" class="backdrop hidden"></div>
+    <aside id="sidebar" class="drawer" aria-label="Chat history">
+      <div class="drawer-top">
+        <strong>History</strong>
+        <button id="newChatBtn" class="pill-btn" type="button">+ New Chat</button>
+        <button id="closeDrawerBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
       </div>
       <input id="historySearch" class="search" type="search" placeholder="Filter chats..." />
-
-      <div class="sidebar-tools-row">
-        <button id="sidebarToolsBtn" type="button" aria-expanded="false" aria-controls="toolsMenu">... Tools</button>
+      <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
+      <div id="historyList" class="history-list"></div>
+      <div class="drawer-exports">
+        <button id="clearBtn" class="pill-btn danger" type="button">Clear Chat</button>
+        <button id="expPdf" class="pill-btn" type="button">Print / PDF</button>
+        <button id="expTxt" class="pill-btn" type="button">Export TXT</button>
+        <button id="expMd" class="pill-btn" type="button">Export MD</button>
+        <button id="expJson" class="pill-btn" type="button">Export JSON</button>
+        <button id="expCsv" class="pill-btn" type="button">Export CSV</button>
       </div>
-      <div id="activeChips" class="chips"></div>
-
-      <div class="toolbar">
-        <select id="modelSelect" class="model-select" title="Model">
-          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-        </select>
-        <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
-        <button id="clearBtn" class="danger" type="button">Clear Chat</button>
-        <button id="expTxt" class="tool" type="button">Export TXT</button>
-        <button id="expMd" class="tool" type="button">Export MD</button>
-        <button id="expJson" class="tool" type="button">Export JSON</button>
-        <button id="expCsv" class="tool" type="button">Export CSV</button>
-        <button id="expPdf" class="tool" type="button">Print / Save PDF</button>
-      </div>
-
-      <div class="history-list" id="historyList"></div>
     </aside>
 
-    <main class="main">
-      <div class="header-row">
-        <button id="toggleSidebarBtn" type="button">History</button>
-        <h1>Gezehegn AI</h1>
-        <div class="user-bar">
-          <span id="userBadge"></span>
-          <button id="adminToggleBtn" class="tool hidden" type="button">Admin Controls</button>
-          <button id="logoutBtn" class="danger" type="button">Sign Out</button>
-        </div>
+    <header class="topbar">
+      <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="History">☰</button>
+      <div class="brand">
+        <span>Gezehegn AI</span>
+        <select id="modelSelect" class="model-select" title="Model">
+          <option value="gemini-3.5-flash-lite" selected>Auto</option>
+          <option value="gemini-2.5-flash">2.5 Flash</option>
+          <option value="gemini-2.5-flash-lite">2.5 Flash Lite</option>
+        </select>
       </div>
-      <div class="sub">Authenticated workspace with role &amp; quota controls.</div>
-      <div class="banner" id="status">Ready.</div>
+      <div class="spacer"></div>
+      <span id="userBadge" class="user-chip"></span>
+      <button id="adminToggleBtn" class="pill-btn hidden" type="button">Admin</button>
+      <button id="logoutBtn" class="pill-btn danger" type="button">Sign Out</button>
+    </header>
 
-      <section id="adminPanel" class="admin-panel hidden">
-        <div class="admin-head">
-          <strong>Users &amp; Controls</strong>
-          <button id="refreshUsersBtn" class="tool" type="button">Refresh Users</button>
-        </div>
-        <div class="admin-table-wrap">
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Email</th>
-                <th>Role</th>
-                <th>Active</th>
-                <th>Can Image</th>
-                <th>Chat/Day</th>
-                <th>Img/Day</th>
-                <th>Save</th>
-              </tr>
-            </thead>
-            <tbody id="adminUsersBody"></tbody>
-          </table>
-        </div>
-      </section>
+    <section id="adminPanel" class="admin-panel hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Users &amp; Controls</strong>
+        <button id="refreshUsersBtn" class="pill-btn" type="button">Refresh Users</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr><th>ID</th><th>Email</th><th>Role</th><th>Active</th><th>Can Image</th><th>Chat/Day</th><th>Img/Day</th><th>Save</th></tr>
+          </thead>
+          <tbody id="adminUsersBody"></tbody>
+        </table>
+      </div>
+    </section>
 
+    <main class="stage">
       <div id="chat"></div>
 
-      <div class="composer">
-        <div id="toolsMenu" class="tools-menu hidden" role="menu">
+      <div class="mode-pills" role="tablist">
+        <button id="modeChatBtn" class="mode-pill active" type="button">Chat</button>
+        <button id="modeTaskBtn" class="mode-pill" type="button">Task</button>
+      </div>
+
+      <div class="composer-card">
+        <div class="composer-meta">
+          <span id="status">Ready.</span>
+          <button id="statusActionBtn" type="button">New chat</button>
+        </div>
+        <div id="activeChips" class="chips"></div>
+
+        <div id="toolsMenu" class="tools-menu hidden">
           <button id="menuScreenBtn" class="menu-item" type="button">Select from screen</button>
           <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
           <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
           <hr class="menu-sep" />
           <button id="menuImageBtn" class="menu-item" type="button">Create image</button>
-          <label class="menu-item" style="cursor:pointer;">
+          <label class="menu-item">
             <span>Personal Intelligence</span>
-            <span class="switch">
-              <input id="personalToggle" type="checkbox" />
-              <span class="slider"></span>
-            </span>
+            <input id="personalToggle" type="checkbox" />
           </label>
           <button id="menuSkillsBtn" class="menu-item" type="button"><span>Skills</span><span>›</span></button>
           <div id="skillsSubmenu" class="skills-submenu hidden"></div>
-          <hr class="menu-sep" />
-          <button id="menuNewChatBtn" class="menu-item" type="button">Start new chat</button>
         </div>
 
         <input id="fileInput" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,image/png,image/jpeg,image/webp" hidden />
+        <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything..." />
 
-        <div class="row" style="margin-top:0;">
-          <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything..." />
-          <button id="sendBtn" type="button">Send</button>
+        <div class="composer-foot">
+          <button id="toolsBtn" class="icon-btn" type="button" title="Tools">+</button>
+          <button id="micBtn" class="icon-btn" type="button" title="Voice input">🎤</button>
+          <button id="sendBtn" class="send-circle" type="button">Send</button>
         </div>
       </div>
     </main>
@@ -255,9 +220,10 @@
 
     let authMode = "login";
     let currentUser = null;
+    let composerMode = "chat";
 
     const authGateEl = document.getElementById("authGate");
-    const appLayoutEl = document.getElementById("appLayout");
+    const appShellEl = document.getElementById("appShell");
     const authFormEl = document.getElementById("authForm");
     const tabLoginBtn = document.getElementById("tabLogin");
     const tabRegisterBtn = document.getElementById("tabRegister");
@@ -274,9 +240,11 @@
     const logoutBtn = document.getElementById("logoutBtn");
 
     const sidebarEl = document.getElementById("sidebar");
+    const backdropEl = document.getElementById("drawerBackdrop");
     const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
-    const sidebarToolsBtn = document.getElementById("sidebarToolsBtn");
+    const closeDrawerBtn = document.getElementById("closeDrawerBtn");
     const newChatBtn = document.getElementById("newChatBtn");
+    const statusActionBtn = document.getElementById("statusActionBtn");
     const historySearchEl = document.getElementById("historySearch");
     const historyListEl = document.getElementById("historyList");
     const modelSelectEl = document.getElementById("modelSelect");
@@ -286,149 +254,120 @@
     const sendBtn = document.getElementById("sendBtn");
     const clearBtn = document.getElementById("clearBtn");
     const statusEl = document.getElementById("status");
+    const toolsBtn = document.getElementById("toolsBtn");
     const toolsMenu = document.getElementById("toolsMenu");
     const activeChipsEl = document.getElementById("activeChips");
     const fileInput = document.getElementById("fileInput");
     const personalToggle = document.getElementById("personalToggle");
-    const menuSkillsBtn = document.getElementById("menuSkillsBtn");
     const skillsSubmenu = document.getElementById("skillsSubmenu");
+    const modeChatBtn = document.getElementById("modeChatBtn");
+    const modeTaskBtn = document.getElementById("modeTaskBtn");
+    const micBtn = document.getElementById("micBtn");
 
     personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
 
+    function openDrawer() { sidebarEl.classList.add("open"); backdropEl.classList.remove("hidden"); }
+    function closeDrawer() { sidebarEl.classList.remove("open"); backdropEl.classList.add("hidden"); }
+    toggleSidebarBtn.addEventListener("click", openDrawer);
+    closeDrawerBtn.addEventListener("click", closeDrawer);
+    backdropEl.addEventListener("click", closeDrawer);
+
+    modeChatBtn.addEventListener("click", () => {
+      composerMode = "chat";
+      modeChatBtn.classList.add("active");
+      modeTaskBtn.classList.remove("active");
+      promptEl.placeholder = "Ask Gezehegn AI anything...";
+    });
+    modeTaskBtn.addEventListener("click", () => {
+      composerMode = "task";
+      modeTaskBtn.classList.add("active");
+      modeChatBtn.classList.remove("active");
+      promptEl.placeholder = "Describe a step-by-step task...";
+    });
+
     function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
     function setToken(t) { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); }
-
     function forceLogout(msg = "Session expired. Please sign in again.") {
-      setToken("");
-      currentUser = null;
-      adminPanelEl.classList.add("hidden");
-      adminToggleBtn.classList.add("hidden");
-      appLayoutEl.classList.add("hidden");
-      authGateEl.classList.remove("hidden");
+      setToken(""); currentUser = null;
+      adminPanelEl.classList.add("hidden"); adminToggleBtn.classList.add("hidden");
+      appShellEl.classList.add("hidden"); authGateEl.classList.remove("hidden");
       authErrorEl.textContent = msg;
     }
-
     async function apiFetch(path, options = {}) {
       const headers = { ...(options.headers || {}) };
       const token = getToken();
       if (token) headers.Authorization = `Bearer ${token}`;
       if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
       const res = await fetch(`${BACKEND_URL}${path}`, { ...options, headers });
-      if (res.status === 401) {
-        forceLogout("Unauthorized (401). Please sign in again.");
-      }
+      if (res.status === 401) forceLogout("Unauthorized (401). Please sign in again.");
       return res;
     }
 
-    tabLoginBtn.addEventListener("click", () => {
-      authMode = "login";
-      tabLoginBtn.classList.add("active");
-      tabRegisterBtn.classList.remove("active");
-      authSubmitBtn.textContent = "Login";
-      authErrorEl.textContent = "";
-    });
-    tabRegisterBtn.addEventListener("click", () => {
-      authMode = "register";
-      tabRegisterBtn.classList.add("active");
-      tabLoginBtn.classList.remove("active");
-      authSubmitBtn.textContent = "Register";
-      authErrorEl.textContent = "";
-    });
-
+    tabLoginBtn.addEventListener("click", () => { authMode = "login"; tabLoginBtn.classList.add("active"); tabRegisterBtn.classList.remove("active"); authSubmitBtn.textContent = "Login"; });
+    tabRegisterBtn.addEventListener("click", () => { authMode = "register"; tabRegisterBtn.classList.add("active"); tabLoginBtn.classList.remove("active"); authSubmitBtn.textContent = "Register"; });
     authFormEl.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      authErrorEl.textContent = "";
-      authSubmitBtn.disabled = true;
+      e.preventDefault(); authErrorEl.textContent = ""; authSubmitBtn.disabled = true;
       try {
-        const endpoint = authMode === "register" ? "/auth/register" : "/auth/login";
-        const res = await fetch(`${BACKEND_URL}${endpoint}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: authEmailEl.value.trim(),
-            password: authPasswordEl.value
-          })
+        const res = await fetch(`${BACKEND_URL}${authMode === "register" ? "/auth/register" : "/auth/login"}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: authEmailEl.value.trim(), password: authPasswordEl.value })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || `Auth failed (${res.status})`);
-        setToken(data.token);
-        await bootstrapSession();
-      } catch (err) {
-        authErrorEl.textContent = err.message;
-      } finally {
-        authSubmitBtn.disabled = false;
-      }
+        setToken(data.token); await bootstrapSession();
+      } catch (err) { authErrorEl.textContent = err.message; }
+      finally { authSubmitBtn.disabled = false; }
     });
-
     logoutBtn.addEventListener("click", () => forceLogout("Signed out."));
 
     async function loadAdminUsers() {
       const res = await apiFetch("/admin/users");
-      if (!res.ok) {
-        statusEl.textContent = `Could not load users (${res.status}).`;
-        return;
-      }
+      if (!res.ok) { statusEl.textContent = `Users error (${res.status})`; return; }
       const data = await res.json();
       adminUsersBodyEl.innerHTML = "";
       for (const u of data.users || []) {
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td>${u.id}</td>
-          <td>${u.email}</td>
+          <td>${u.id}</td><td>${u.email}</td>
           <td><select data-field="role"><option value="user" ${u.role === "user" ? "selected" : ""}>user</option><option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option></select></td>
           <td><input type="checkbox" data-field="is_active" ${u.is_active ? "checked" : ""} /></td>
           <td><input type="checkbox" data-field="can_image" ${u.can_image ? "checked" : ""} /></td>
-          <td><input type="number" min="0" data-field="daily_chat_limit" value="${u.daily_chat_limit}" /></td>
-          <td><input type="number" min="0" data-field="daily_image_limit" value="${u.daily_image_limit}" /></td>
-          <td><button type="button" class="tool">Save</button></td>
+          <td><input type="number" min="0" data-field="daily_chat_limit" value="${u.daily_chat_limit}" style="width:68px" /></td>
+          <td><input type="number" min="0" data-field="daily_image_limit" value="${u.daily_image_limit}" style="width:68px" /></td>
+          <td><button type="button" class="pill-btn">Save</button></td>
         `;
         tr.querySelector("button").addEventListener("click", async () => {
-          const payload = {
-            role: tr.querySelector('[data-field="role"]').value,
-            is_active: tr.querySelector('[data-field="is_active"]').checked,
-            can_image: tr.querySelector('[data-field="can_image"]').checked,
-            daily_chat_limit: Number(tr.querySelector('[data-field="daily_chat_limit"]').value),
-            daily_image_limit: Number(tr.querySelector('[data-field="daily_image_limit"]').value)
-          };
           const patchRes = await apiFetch(`/admin/users/${u.id}`, {
             method: "PATCH",
-            body: JSON.stringify(payload)
+            body: JSON.stringify({
+              role: tr.querySelector('[data-field="role"]').value,
+              is_active: tr.querySelector('[data-field="is_active"]').checked,
+              can_image: tr.querySelector('[data-field="can_image"]').checked,
+              daily_chat_limit: Number(tr.querySelector('[data-field="daily_chat_limit"]').value),
+              daily_image_limit: Number(tr.querySelector('[data-field="daily_image_limit"]').value)
+            })
           });
-          statusEl.textContent = patchRes.ok
-            ? `Updated user ${u.email}.`
-            : `Update failed (${patchRes.status}).`;
+          statusEl.textContent = patchRes.ok ? `Updated ${u.email}` : `Update failed (${patchRes.status})`;
         });
         adminUsersBodyEl.appendChild(tr);
       }
     }
-
     adminToggleBtn.addEventListener("click", async () => {
       adminPanelEl.classList.toggle("hidden");
-      if (!adminPanelEl.classList.contains("hidden")) {
-        await loadAdminUsers();
-      }
+      if (!adminPanelEl.classList.contains("hidden")) await loadAdminUsers();
     });
     refreshUsersBtn.addEventListener("click", loadAdminUsers);
 
     async function bootstrapSession() {
-      if (!getToken()) {
-        forceLogout("");
-        return;
-      }
+      if (!getToken()) return forceLogout("");
       const res = await apiFetch("/auth/me");
       if (!res.ok) return;
       currentUser = await res.json();
       userBadgeEl.textContent = `${currentUser.email} (${currentUser.role})`;
-      if (currentUser.role === "admin") {
-        adminToggleBtn.classList.remove("hidden");
-      } else {
-        adminToggleBtn.classList.add("hidden");
-        adminPanelEl.classList.add("hidden");
-      }
+      adminToggleBtn.classList.toggle("hidden", currentUser.role !== "admin");
       authGateEl.classList.add("hidden");
-      appLayoutEl.classList.remove("hidden");
-      renderSidebar();
-      renderChat();
+      appShellEl.classList.remove("hidden");
+      renderSidebar(); renderChat();
     }
 
     const SKILLS = [
@@ -439,30 +378,18 @@
     ];
 
     let state = loadState();
-    let pendingAttachments = [];
-    let pendingTextContext = [];
-    let pendingSources = [];
-    let activeSkill = null;
-    let imageMode = false;
+    let pendingAttachments = [], pendingTextContext = [], pendingSources = [], activeSkill = null, imageMode = false;
 
     function createSession(messages = []) {
       const now = new Date().toISOString();
       return { id: "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7), title: "New Chat", createdAt: now, updatedAt: now, messages };
     }
     function loadState() {
-      try {
-        const parsed = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "null");
-        if (parsed && Array.isArray(parsed.sessions) && parsed.sessions.length) return parsed;
-      } catch {}
-      const s = createSession();
-      return { sessions: [s], activeId: s.id };
+      try { const p = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "null"); if (p && Array.isArray(p.sessions) && p.sessions.length) return p; } catch {}
+      const s = createSession(); return { sessions: [s], activeId: s.id };
     }
-    function saveState() {
-      try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(state)); } catch {}
-    }
-    function getActiveSession() {
-      return state.sessions.find((s) => s.id === state.activeId) || state.sessions[0];
-    }
+    function saveState() { try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(state)); } catch {} }
+    function getActiveSession() { return state.sessions.find((s) => s.id === state.activeId) || state.sessions[0]; }
     function deriveTitle(messages) {
       const u = messages.find((m) => m.role === "user" && m.text.trim());
       if (!u) return "New Chat";
@@ -472,15 +399,14 @@
 
     function renderSidebar() {
       const q = historySearchEl.value.trim().toLowerCase();
-      const list = [...state.sessions]
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      const list = [...state.sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .filter((s) => !q || s.title.toLowerCase().includes(q) || s.messages.some((m) => m.text.toLowerCase().includes(q)));
       historyListEl.innerHTML = "";
       for (const s of list) {
         const div = document.createElement("div");
         div.className = `hist-item ${s.id === state.activeId ? "active" : ""}`;
         div.innerHTML = `<div class="hist-main"><div class="hist-title">${s.title}</div><div class="hist-date">${s.messages.length} msgs</div></div><button class="hist-del" type="button">✕</button>`;
-        div.querySelector(".hist-main").addEventListener("click", () => { state.activeId = s.id; saveState(); renderSidebar(); renderChat(); });
+        div.querySelector(".hist-main").addEventListener("click", () => { state.activeId = s.id; saveState(); renderSidebar(); renderChat(); closeDrawer(); });
         div.querySelector(".hist-del").addEventListener("click", (e) => {
           e.stopPropagation();
           state.sessions = state.sessions.filter((x) => x.id !== s.id);
@@ -493,18 +419,10 @@
     }
 
     function renderAssistantContent(el, item) {
-      if (item.imageDataUrl) {
-        const img = document.createElement("img");
-        img.className = "gen-img";
-        img.src = item.imageDataUrl;
-        el.appendChild(img);
-        return;
-      }
+      if (item.imageDataUrl) { const img = document.createElement("img"); img.className = "gen-img"; img.src = item.imageDataUrl; el.appendChild(img); return; }
       const html = window.marked ? window.marked.parse(item.text || "", { gfm: true, breaks: true }) : (item.text || "");
       el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { ADD_TAGS: ["img"], ADD_ATTR: ["src", "alt", "class"] }) : html;
-      if (window.renderMathInElement) {
-        window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
-      }
+      if (window.renderMathInElement) window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
     }
 
     function renderChat() {
@@ -512,36 +430,25 @@
       const q = searchEl.value.trim().toLowerCase();
       const entries = s.messages.map((m, idx) => ({ ...m, _idx: idx })).filter((m) => !q || m.text.toLowerCase().includes(q));
       chatEl.innerHTML = "";
+      if (!s.messages.length) {
+        chatEl.innerHTML = `<div class="welcome"><div class="sparkle">✦</div><h1>Where should we start?</h1></div>`;
+        return;
+      }
       for (const item of entries) {
         const div = document.createElement("div");
         div.className = `msg ${item.role === "user" ? "user" : "bot"}`;
         div.innerHTML = `<div class="meta">${item.role === "user" ? "You" : "Gezehegn AI"} • ${item.timestamp}</div><div class="body"></div>`;
-        const body = div.querySelector(".body");
-        if (item.role === "user") body.textContent = item.text;
-        else renderAssistantContent(body, item);
-
+        renderAssistantContent(div.querySelector(".body"), item);
         if (item.role === "bot" && item.text && !item.imageDataUrl) {
           const prevUser = s.messages.slice(0, item._idx).reverse().find((m) => m.role === "user");
-          const actions = document.createElement("div");
-          actions.className = "msg-actions";
-          const docxBtn = document.createElement("button");
-          docxBtn.type = "button";
-          docxBtn.className = "action-btn";
-          docxBtn.textContent = "Save DOCX";
+          const actions = document.createElement("div"); actions.className = "msg-actions";
+          const docxBtn = document.createElement("button"); docxBtn.type = "button"; docxBtn.className = "pill-btn"; docxBtn.textContent = "Save DOCX";
           docxBtn.addEventListener("click", async () => {
-            const res = await apiFetch("/export/docx", {
-              method: "POST",
-              body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: modelSelectEl.value })
-            });
-            if (!res.ok) { statusEl.textContent = `DOCX failed (${res.status}).`; return; }
-            const blob = await res.blob();
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url; a.download = "gezehegn-ai-response.docx"; a.click();
-            URL.revokeObjectURL(url);
+            const res = await apiFetch("/export/docx", { method: "POST", body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: modelSelectEl.value }) });
+            if (!res.ok) { statusEl.textContent = `DOCX failed (${res.status})`; return; }
+            const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "gezehegn-ai-response.docx"; a.click(); URL.revokeObjectURL(url);
           });
-          actions.appendChild(docxBtn);
-          div.appendChild(actions);
+          actions.appendChild(docxBtn); div.appendChild(actions);
         }
         chatEl.appendChild(div);
       }
@@ -551,20 +458,13 @@
     function addMessage(role, text, extra = {}) {
       const s = getActiveSession();
       const entry = { role, text, timestamp: new Date().toISOString(), ...extra };
-      s.messages.push(entry);
-      s.updatedAt = entry.timestamp;
-      s.title = deriveTitle(s.messages);
-      saveState(); renderSidebar(); renderChat();
-      return entry;
+      s.messages.push(entry); s.updatedAt = entry.timestamp; s.title = deriveTitle(s.messages);
+      saveState(); renderSidebar(); renderChat(); return entry;
     }
 
     function renderChips() {
       activeChipsEl.innerHTML = "";
-      const add = (label, fn) => {
-        const c = document.createElement("span"); c.className = "chip"; c.textContent = label + " ";
-        const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.onclick = fn;
-        c.appendChild(x); activeChipsEl.appendChild(c);
-      };
+      const add = (label, fn) => { const c = document.createElement("span"); c.className = "chip"; c.textContent = label + " "; const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.onclick = fn; c.appendChild(x); activeChipsEl.appendChild(c); };
       if (imageMode) add("Mode: Create image", () => { imageMode = false; renderChips(); });
       if (activeSkill) add(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
       pendingSources.forEach((src, i) => add(`Source: ${src}`, () => { pendingSources.splice(i, 1); renderChips(); }));
@@ -572,56 +472,16 @@
       pendingTextContext.forEach((f, i) => add(f.name, () => { pendingTextContext.splice(i, 1); renderChips(); }));
     }
 
-    function positionToolsMenu() {
-      const rect = sidebarToolsBtn.getBoundingClientRect();
-      const menuWidth = 270;
-      let left = rect.right + 8;
-      if (left + menuWidth > window.innerWidth - 12) {
-        left = Math.max(12, rect.left);
-      }
-      const top = Math.min(window.innerHeight - 320, Math.max(12, rect.top));
-      toolsMenu.style.left = `${left}px`;
-      toolsMenu.style.top = `${top}px`;
-    }
-
-    function closeToolsMenu() {
-      toolsMenu.classList.add("hidden");
-      sidebarToolsBtn.setAttribute("aria-expanded", "false");
-    }
-
-    SKILLS.forEach((sk) => {
-      const b = document.createElement("button"); b.type = "button"; b.className = "menu-item"; b.textContent = sk.name;
-      b.onclick = () => { activeSkill = sk; closeToolsMenu(); renderChips(); };
-      skillsSubmenu.appendChild(b);
-    });
-
-    sidebarToolsBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const isOpening = toolsMenu.classList.contains("hidden");
-      if (isOpening) {
-        positionToolsMenu();
-        toolsMenu.classList.remove("hidden");
-        sidebarToolsBtn.setAttribute("aria-expanded", "true");
-      } else {
-        closeToolsMenu();
-      }
-    });
-    window.addEventListener("resize", () => { if (!toolsMenu.classList.contains("hidden")) positionToolsMenu(); });
-    window.addEventListener("scroll", () => { if (!toolsMenu.classList.contains("hidden")) positionToolsMenu(); }, true);
-    document.addEventListener("click", (e) => {
-      if (!toolsMenu.contains(e.target) && e.target !== sidebarToolsBtn) closeToolsMenu();
-    });
-    personalToggle.addEventListener("change", () => {
-      localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0");
-    });
-
+    SKILLS.forEach((sk) => { const b = document.createElement("button"); b.type = "button"; b.className = "menu-item"; b.textContent = sk.name; b.onclick = () => { activeSkill = sk; toolsMenu.classList.add("hidden"); renderChips(); }; skillsSubmenu.appendChild(b); });
+    toolsBtn.addEventListener("click", (e) => { e.stopPropagation(); toolsMenu.classList.toggle("hidden"); });
+    document.addEventListener("click", (e) => { if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) toolsMenu.classList.add("hidden"); });
+    personalToggle.addEventListener("change", () => localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0"));
     document.getElementById("menuSkillsBtn").addEventListener("click", (e) => { e.stopPropagation(); skillsSubmenu.classList.toggle("hidden"); });
-    document.getElementById("menuImageBtn").addEventListener("click", () => { closeToolsMenu(); imageMode = true; renderChips(); promptEl.focus(); });
-    document.getElementById("menuSourceBtn").addEventListener("click", () => { closeToolsMenu(); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
-    document.getElementById("menuUploadBtn").addEventListener("click", () => { closeToolsMenu(); fileInput.click(); });
-    document.getElementById("menuNewChatBtn").addEventListener("click", () => { closeToolsMenu(); newChatBtn.click(); });
+    document.getElementById("menuImageBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); imageMode = true; renderChips(); promptEl.focus(); });
+    document.getElementById("menuSourceBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
+    document.getElementById("menuUploadBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); fileInput.click(); });
     document.getElementById("menuScreenBtn").addEventListener("click", async () => {
-      closeToolsMenu();
+      toolsMenu.classList.add("hidden");
       try {
         const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
         const video = document.createElement("video"); video.srcObject = stream; await video.play();
@@ -636,47 +496,41 @@
         if (f.type.startsWith("image/") || f.type === "application/pdf") {
           const dataUrl = await new Promise((r) => { const rd = new FileReader(); rd.onload = () => r(rd.result); rd.readAsDataURL(f); });
           pendingAttachments.push({ name: f.name, mime_type: f.type, data_base64: String(dataUrl).split(",")[1] });
-        } else {
-          pendingTextContext.push({ name: f.name, text: await f.text() });
-        }
+        } else pendingTextContext.push({ name: f.name, text: await f.text() });
       }
       fileInput.value = ""; renderChips();
     });
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const rec = new SpeechRecognition();
+      rec.lang = "en-US";
+      rec.onresult = (e) => { promptEl.value = (promptEl.value + " " + e.results[0][0].transcript).trim(); promptEl.focus(); };
+      micBtn.addEventListener("click", () => rec.start());
+    } else {
+      micBtn.addEventListener("click", () => { statusEl.textContent = "Voice input not supported in this browser."; });
+    }
 
     async function sendChat() {
       const text = promptEl.value.trim();
       if (!text) return;
       if (imageMode) { imageMode = false; renderChips(); return generateImage(text); }
-
+      const taskPrefix = composerMode === "task" ? "Execute this as a structured step-by-step task:\n" : "";
       const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
-      const payload = {
-        prompt: text + extra,
-        model: modelSelectEl.value || DEFAULT_MODEL,
-        personal_mode: personalToggle.checked,
-        skill_instruction: activeSkill ? activeSkill.instruction : null,
-        attachments: pendingAttachments,
-        sources: pendingSources
-      };
-      addMessage("user", text);
-      const bot = addMessage("bot", "");
-      promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; renderChips();
-      sendBtn.disabled = true;
-
+      const payload = { prompt: taskPrefix + text + extra, model: modelSelectEl.value || DEFAULT_MODEL, personal_mode: personalToggle.checked, skill_instruction: activeSkill ? activeSkill.instruction : null, attachments: pendingAttachments, sources: pendingSources };
+      addMessage("user", text); const bot = addMessage("bot", "");
+      promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; renderChips(); sendBtn.disabled = true;
       try {
         const res = await apiFetch("/chat/stream", { method: "POST", body: JSON.stringify(payload) });
         if (res.ok && res.body) {
           const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
           while (true) {
             const { value, done } = await reader.read(); if (done) break;
-            buf += dec.decode(value, { stream: true });
-            const parts = buf.split("\n\n"); buf = parts.pop() || "";
+            buf += dec.decode(value, { stream: true }); const parts = buf.split("\n\n"); buf = parts.pop() || "";
             for (const p of parts) {
-              const line = p.split("\n").find((l) => l.startsWith("data: "));
-              if (!line) continue;
-              const raw = line.slice(6).trim();
-              if (raw === "[DONE]") { saveState(); renderChat(); return; }
-              const obj = JSON.parse(raw);
-              if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
+              const line = p.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
+              const raw = line.slice(6).trim(); if (raw === "[DONE]") { saveState(); renderChat(); return; }
+              const obj = JSON.parse(raw); if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
             }
           }
         }
@@ -684,29 +538,24 @@
         const d = await fallback.json().catch(() => ({}));
         bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${d.detail || "Request failed"}`;
         saveState(); renderChat();
-      } catch (err) {
-        bot.text = `Network error: ${err.message}`; saveState(); renderChat();
-      } finally {
-        sendBtn.disabled = false; promptEl.focus();
-      }
+      } catch (err) { bot.text = `Network error: ${err.message}`; saveState(); renderChat(); }
+      finally { sendBtn.disabled = false; promptEl.focus(); }
     }
 
     async function generateImage(promptText) {
-      addMessage("user", `[Image] ${promptText}`);
-      promptEl.value = ""; sendBtn.disabled = true;
+      addMessage("user", `[Image] ${promptText}`); promptEl.value = ""; sendBtn.disabled = true;
       try {
         const res = await apiFetch("/image", { method: "POST", body: JSON.stringify({ prompt: promptText, model: IMAGE_MODEL }) });
         const d = await res.json().catch(() => ({}));
         if (!res.ok) { addMessage("bot", `Error ${res.status}: ${d.detail || "Image failed"}`); return; }
         const url = d.image_data_url || (d.image_base64 ? `data:${d.mime_type || "image/png"};base64,${d.image_base64}` : "");
         addMessage("bot", `Generated with ${d.model || IMAGE_MODEL}`, { imageDataUrl: url });
-      } finally {
-        sendBtn.disabled = false; promptEl.focus();
-      }
+      } finally { sendBtn.disabled = false; promptEl.focus(); }
     }
 
-    newChatBtn.addEventListener("click", () => { const f = createSession(); state.sessions.unshift(f); state.activeId = f.id; saveState(); renderSidebar(); renderChat(); });
-    toggleSidebarBtn.addEventListener("click", () => sidebarEl.classList.toggle("collapsed"));
+    function startNewChat() { const f = createSession(); state.sessions.unshift(f); state.activeId = f.id; saveState(); renderSidebar(); renderChat(); closeDrawer(); }
+    newChatBtn.addEventListener("click", startNewChat);
+    statusActionBtn.addEventListener("click", startNewChat);
     historySearchEl.addEventListener("input", renderSidebar);
     searchEl.addEventListener("input", renderChat);
     clearBtn.addEventListener("click", () => { const s = getActiveSession(); s.messages = []; s.title = "New Chat"; saveState(); renderSidebar(); renderChat(); });
