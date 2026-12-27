@@ -67,11 +67,29 @@
     .msg-actions { display: flex; gap: 8px; margin-top: 10px; }
     .save-docx-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 12px; font-weight: 600; cursor: pointer; }
     .save-docx-btn:hover:not(:disabled) { background: #334155; }
+
+    .composer { position: relative; margin-top: 12px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; background: #1e293b; border: 1px solid #38bdf8; color: #e2e8f0; padding: 4px 9px; border-radius: 999px; font-size: 12px; }
+    .chip button { background: transparent; color: #94a3b8; border: 0; padding: 0; font-size: 12px; cursor: pointer; }
+    #toolsBtn { background: #334155; color: #f8fafc; font-size: 18px; line-height: 1; padding: 0 13px; border-radius: 8px; }
+    .tools-menu { position: absolute; bottom: 52px; left: 0; width: 260px; background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
+    .tools-menu.hidden, .skills-submenu.hidden { display: none; }
+    .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; color: #e2e8f0; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: left; }
+    .menu-item:hover { background: #1e293b; }
+    .menu-sep { border: 0; border-top: 1px solid #334155; margin: 4px 0; }
+    .skills-submenu { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; margin-top: 2px; }
+    .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider { position: absolute; cursor: pointer; inset: 0; background: #475569; border-radius: 999px; transition: 0.2s; }
+    .slider:before { position: absolute; content: ""; height: 12px; width: 12px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: 0.2s; }
+    .switch input:checked + .slider { background: #22c55e; }
+    .switch input:checked + .slider:before { transform: translateX(16px); }
+
     .row { display: flex; gap: 8px; margin-top: 12px; }
     input[type="text"]#prompt { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
     button { padding: 9px 13px; border-radius: 8px; border: 0; cursor: pointer; font-weight: 600; font-size: 13px; }
     #sendBtn { background: #22c55e; color: #052e16; }
-    #imgBtn { background: #0284c7; color: #f8fafc; }
     .tool { background: #334155; color: #f8fafc; }
     .danger { background: #991b1b; color: #fef2f2; }
     button:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -84,7 +102,7 @@
     }
     @media print {
       body { background: #fff; color: #000; max-width: none; margin: 0; }
-      .sidebar, .toolbar, .row, .msg-actions, #status, .sub, #toggleSidebarBtn { display: none; }
+      .sidebar, .toolbar, .composer, .msg-actions, #status, .sub, #toggleSidebarBtn { display: none; }
       .layout { display: block; }
       #chat { height: auto; overflow: visible; border: 0; background: #fff; padding: 0; }
       .msg { max-width: 100%; border: 1px solid #cbd5e1; color: #000; background: #fff; }
@@ -107,7 +125,7 @@
         <button id="toggleSidebarBtn" type="button">History</button>
         <h1>Gezehegn AI</h1>
       </div>
-      <div class="sub">Text chat and image generation (SDXL) are live.</div>
+      <div class="sub">Text chat, tools menu, and image generation are live.</div>
       <div class="banner" id="status">Ready. History is saved locally in your browser.</div>
 
       <div class="toolbar">
@@ -122,10 +140,34 @@
 
       <div id="chat"></div>
 
-      <div class="row">
-        <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything or describe an image..." />
-        <button id="sendBtn" type="button">Send</button>
-        <button id="imgBtn" type="button">Generate Image</button>
+      <div class="composer">
+        <div id="activeChips" class="chips"></div>
+
+        <div id="toolsMenu" class="tools-menu hidden">
+          <button id="menuScreenBtn" class="menu-item" type="button">Select from screen</button>
+          <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
+          <hr class="menu-sep" />
+          <button id="menuImageBtn" class="menu-item" type="button">Create image</button>
+          <label class="menu-item" style="cursor:pointer;">
+            <span>Personal Intelligence</span>
+            <span class="switch">
+              <input id="personalToggle" type="checkbox" />
+              <span class="slider"></span>
+            </span>
+          </label>
+          <button id="menuSkillsBtn" class="menu-item" type="button"><span>Skills</span><span>›</span></button>
+          <div id="skillsSubmenu" class="skills-submenu hidden"></div>
+          <hr class="menu-sep" />
+          <button id="menuNewChatBtn" class="menu-item" type="button">Start new chat</button>
+        </div>
+
+        <input id="fileInput" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,image/png,image/jpeg,image/webp" hidden />
+
+        <div class="row" style="margin-top:0;">
+          <button id="toolsBtn" type="button" title="Tools">+</button>
+          <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything..." />
+          <button id="sendBtn" type="button">Send</button>
+        </div>
       </div>
     </main>
   </div>
@@ -136,6 +178,7 @@
     const IMAGE_MODEL = "stabilityai/stable-diffusion-xl-base-1.0";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const LEGACY_KEY = "gezehegn_ai_history_v1";
+    const PERSONAL_KEY = "gezehegn_personal_mode";
 
     const sidebarEl = document.getElementById("sidebar");
     const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
@@ -147,12 +190,32 @@
     const promptEl = document.getElementById("prompt");
     const searchEl = document.getElementById("searchBox");
     const sendBtn = document.getElementById("sendBtn");
-    const imgBtn = document.getElementById("imgBtn");
     const clearBtn = document.getElementById("clearBtn");
     const statusEl = document.getElementById("status");
 
+    const toolsBtn = document.getElementById("toolsBtn");
+    const toolsMenu = document.getElementById("toolsMenu");
+    const activeChipsEl = document.getElementById("activeChips");
+    const fileInput = document.getElementById("fileInput");
+    const personalToggle = document.getElementById("personalToggle");
+    const menuSkillsBtn = document.getElementById("menuSkillsBtn");
+    const skillsSubmenu = document.getElementById("skillsSubmenu");
+
+    personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
+
+    const SKILLS = [
+      { name: "Biostatistics Helper", instruction: "Explain statistical models step by step with LaTeX formulas and assumptions." },
+      { name: "R / Stata Code", instruction: "Provide clean, runnable R or Stata code with brief comments explaining each line." },
+      { name: "Summarize Text", instruction: "Summarize the provided content into clear, concise bullet points." },
+      { name: "Academic Critique", instruction: "Evaluate methodology, model assumptions, and potential limitations rigorously." }
+    ];
+
     let state = loadState();
     let lastRender = 0;
+    let pendingAttachments = [];
+    let pendingTextContext = [];
+    let activeSkill = null;
+    let imageMode = false;
 
     function createSession(messages = []) {
       const now = new Date().toISOString();
@@ -445,11 +508,137 @@
       return `${transcript}\nUser: ${newPrompt}`;
     }
 
-    async function tryStreamChat(contextualPrompt, botEntry) {
+    function renderChips() {
+      activeChipsEl.innerHTML = "";
+      if (imageMode) addChip("Mode: Create image", () => { imageMode = false; renderChips(); });
+      if (activeSkill) addChip(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
+      pendingAttachments.forEach((att, idx) =>
+        addChip(att.name, () => { pendingAttachments.splice(idx, 1); renderChips(); })
+      );
+      pendingTextContext.forEach((f, idx) =>
+        addChip(f.name, () => { pendingTextContext.splice(idx, 1); renderChips(); })
+      );
+    }
+
+    function addChip(label, onRemove) {
+      const chip = document.createElement("span");
+      chip.className = "chip";
+      chip.textContent = label + " ";
+      const x = document.createElement("button");
+      x.type = "button";
+      x.textContent = "✕";
+      x.addEventListener("click", onRemove);
+      chip.appendChild(x);
+      activeChipsEl.appendChild(chip);
+    }
+
+    SKILLS.forEach((skill) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "menu-item";
+      btn.textContent = skill.name;
+      btn.addEventListener("click", () => {
+        activeSkill = skill;
+        toolsMenu.classList.add("hidden");
+        renderChips();
+        statusEl.textContent = `Skill enabled: ${skill.name}`;
+      });
+      skillsSubmenu.appendChild(btn);
+    });
+
+    toolsBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toolsMenu.classList.toggle("hidden");
+    });
+    document.addEventListener("click", (e) => {
+      if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) {
+        toolsMenu.classList.add("hidden");
+      }
+    });
+
+    document.getElementById("menuScreenBtn").addEventListener("click", async () => {
+      toolsMenu.classList.add("hidden");
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const video = document.createElement("video");
+        video.srcObject = stream;
+        await video.play();
+        const canvas = document.createElement("canvas");
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext("2d").drawImage(video, 0, 0);
+        stream.getTracks().forEach((t) => t.stop());
+
+        const dataUrl = canvas.toDataURL("image/png");
+        pendingAttachments.push({
+          name: "screenshot.png",
+          mime_type: "image/png",
+          data_base64: dataUrl.split(",")[1]
+        });
+        renderChips();
+        statusEl.textContent = "Screenshot attached. Type your question and press Send.";
+      } catch (err) {
+        statusEl.textContent = `Screen capture canceled: ${err.message}`;
+      }
+    });
+
+    document.getElementById("menuUploadBtn").addEventListener("click", () => {
+      toolsMenu.classList.add("hidden");
+      fileInput.click();
+    });
+    fileInput.addEventListener("change", async () => {
+      for (const file of fileInput.files) {
+        if (file.type.startsWith("image/") || file.type === "application/pdf") {
+          const dataUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsDataURL(file);
+          });
+          pendingAttachments.push({
+            name: file.name,
+            mime_type: file.type,
+            data_base64: String(dataUrl).split(",")[1]
+          });
+        } else {
+          const text = await file.text();
+          pendingTextContext.push({ name: file.name, text });
+        }
+      }
+      fileInput.value = "";
+      renderChips();
+      statusEl.textContent = "File(s) attached.";
+    });
+
+    document.getElementById("menuImageBtn").addEventListener("click", () => {
+      toolsMenu.classList.add("hidden");
+      imageMode = true;
+      renderChips();
+      promptEl.focus();
+      statusEl.textContent = "Image mode active. Describe the image and press Send.";
+    });
+
+    personalToggle.addEventListener("change", () => {
+      localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0");
+      statusEl.textContent = personalToggle.checked
+        ? "Personal Intelligence enabled."
+        : "Personal Intelligence disabled.";
+    });
+
+    menuSkillsBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      skillsSubmenu.classList.toggle("hidden");
+    });
+
+    document.getElementById("menuNewChatBtn").addEventListener("click", () => {
+      toolsMenu.classList.add("hidden");
+      newChatBtn.click();
+    });
+
+    async function tryStreamChat(bodyPayload, botEntry) {
       const res = await fetch(`${BACKEND_URL}/chat/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: contextualPrompt, model: MODEL })
+        body: JSON.stringify(bodyPayload)
       });
       if (!res.ok || !res.body) return false;
 
@@ -490,10 +679,35 @@
       const prompt = promptEl.value.trim();
       if (!prompt) return;
 
-      const contextualPrompt = buildPromptWithContext(prompt);
-      addMessage("user", prompt);
+      if (imageMode) {
+        imageMode = false;
+        renderChips();
+        return generateImage();
+      }
+
+      const extraText = pendingTextContext
+        .map((f) => `\n[Attached file: ${f.name}]\n${f.text}`)
+        .join("\n");
+
+      const contextualPrompt = buildPromptWithContext(prompt) + extraText;
+      const bodyPayload = {
+        prompt: contextualPrompt,
+        model: MODEL,
+        personal_mode: personalToggle.checked,
+        skill_instruction: activeSkill ? activeSkill.instruction : null,
+        attachments: pendingAttachments
+      };
+
+      const displayLabel = pendingAttachments.length || pendingTextContext.length
+        ? `${prompt} [${[...pendingAttachments.map((a) => a.name), ...pendingTextContext.map((f) => f.name)].join(", ")}]`
+        : prompt;
+
+      addMessage("user", displayLabel);
       const botEntry = addMessage("bot", "");
       promptEl.value = "";
+      pendingAttachments = [];
+      pendingTextContext = [];
+      renderChips();
       sendBtn.disabled = true;
 
       const started = performance.now();
@@ -503,12 +717,12 @@
       }, 100);
 
       try {
-        const streamed = await tryStreamChat(contextualPrompt, botEntry);
+        const streamed = await tryStreamChat(bodyPayload, botEntry);
         if (!streamed) {
           const res = await fetch(`${BACKEND_URL}/chat`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ prompt: contextualPrompt, model: MODEL })
+            body: JSON.stringify(bodyPayload)
           });
           const data = await res.json().catch(() => ({}));
           botEntry.text = res.ok ? (data.reply || "(Empty reply)") : `Error ${res.status}: ${data.detail || "Request failed"}`;
@@ -538,7 +752,6 @@
       addMessage("user", `[Image] ${prompt}`);
       promptEl.value = "";
       sendBtn.disabled = true;
-      imgBtn.disabled = true;
 
       const started = performance.now();
       const timer = setInterval(() => {
@@ -578,7 +791,6 @@
       } finally {
         clearInterval(timer);
         sendBtn.disabled = false;
-        imgBtn.disabled = false;
         promptEl.focus();
       }
     }
@@ -640,7 +852,6 @@
     document.getElementById("expPdf").addEventListener("click", () => window.print());
 
     sendBtn.addEventListener("click", sendChat);
-    imgBtn.addEventListener("click", generateImage);
     promptEl.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 
     renderSidebar();
