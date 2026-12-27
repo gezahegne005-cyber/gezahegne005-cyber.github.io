@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="Gezehegn AI Mode — unified assistant for text, image, music, video, and web-grounded research." />
+  <meta name="description" content="Gezehegn AI Mode — unified assistant for chat, tasks, research, and exports." />
   <title>Gezehegn AI</title>
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
@@ -79,7 +79,7 @@
       display: inline-block;
       margin-bottom: 10px;
     }
-    .welcome h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); font-weight: 500; letter-spacing: -0.02em; }
+    .welcome h1 { margin: 0; font-size: clamp(22px, 3.6vw, 34px); font-weight: 600; letter-spacing: -0.02em; }
 
     .msg { padding: 12px 16px; border-radius: 18px; max-width: 86%; line-height: 1.55; overflow-wrap: anywhere; }
     .user { background: #e8f0fe; color: #0f172a; align-self: flex-end; white-space: pre-wrap; }
@@ -113,7 +113,8 @@
 
     .tools-menu { position: fixed; width: 270px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 6px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14); z-index: 60; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
     .menu-item { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; color: #0f172a; padding: 9px 10px; border-radius: 10px; font-size: 13px; text-align: left; cursor: pointer; }
-    .menu-item:hover { background: #f1f5f9; }
+    .menu-item:hover:not(:disabled) { background: #f1f5f9; }
+    .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
     .menu-sep { border: 0; border-top: 1px solid #f1f5f9; margin: 4px 0; }
     .skills-submenu { display: flex; flex-direction: column; padding-left: 10px; }
   </style>
@@ -202,9 +203,9 @@
           <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
           <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
           <hr class="menu-sep" />
-          <button id="menuImageBtn" class="menu-item" type="button">Create image</button>
-          <button id="menuVideoBtn" class="menu-item" type="button">Create video</button>
-          <button id="menuMusicBtn" class="menu-item" type="button">Create music</button>
+          <button id="menuImageBtn" class="menu-item" type="button" disabled title="Disabled until media backend is updated">Create image (Paused)</button>
+          <button id="menuVideoBtn" class="menu-item" type="button" disabled title="Disabled until media backend is updated">Create video (Paused)</button>
+          <button id="menuMusicBtn" class="menu-item" type="button" disabled title="Disabled until media backend is updated">Create music (Paused)</button>
           <hr class="menu-sep" />
           <label class="menu-item">
             <span>Web search</span>
@@ -232,8 +233,7 @@
 
   <script>
     const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
-    const GEZEHEGN_ENGINE_MODEL = "gemini-3.5-flash-lite";
-    const IMAGE_MODEL = "black-forest-labs/FLUX.1-schnell";
+    const ENGINE_PROFILE = "gezehegn-ai-mode";
     const TOKEN_KEY = "gezehegn_auth_token";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const PERSONAL_KEY = "gezehegn_personal_mode";
@@ -242,7 +242,6 @@
     let authMode = "login";
     let currentUser = null;
     let composerMode = "chat";
-    let mediaMode = null; // null | "image" | "video" | "music"
 
     const authGateEl = document.getElementById("authGate");
     const appShellEl = document.getElementById("appShell");
@@ -336,9 +335,9 @@
           body: JSON.stringify({ email: authEmailEl.value.trim(), password: authPasswordEl.value })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.detail || `Auth failed (${res.status})`);
+        if (!res.ok) throw new Error(sanitizeErrorText(data.detail || `Auth failed (${res.status})`));
         setToken(data.token); await bootstrapSession();
-      } catch (err) { authErrorEl.textContent = err.message; }
+      } catch (err) { authErrorEl.textContent = sanitizeErrorText(err.message); }
       finally { authSubmitBtn.disabled = false; }
     });
     logoutBtn.addEventListener("click", () => forceLogout("Signed out."));
@@ -434,6 +433,12 @@
       return t.length > 36 ? t.slice(0, 36) + "..." : t;
     }
 
+    function sanitizeErrorText(text) {
+      return String(text || "Request failed.")
+        .replace(/\b(gemini|claude|hugging\s*face|hf-inference|musicgen|flux)\b/gi, "external engine")
+        .trim();
+    }
+
     function renderSidebar() {
       const q = historySearchEl.value.trim().toLowerCase();
       const list = [...state.sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -456,30 +461,6 @@
     }
 
     function renderAssistantContent(el, item) {
-      if (item.imageDataUrl) {
-        const img = document.createElement("img");
-        img.className = "gen-img";
-        img.src = item.imageDataUrl;
-        el.appendChild(img);
-        return;
-      }
-      if (item.videoUrl) {
-        const video = document.createElement("video");
-        video.className = "gen-video";
-        video.controls = true;
-        video.playsInline = true;
-        video.src = item.videoUrl;
-        el.appendChild(video);
-        return;
-      }
-      if (item.audioUrl) {
-        const audio = document.createElement("audio");
-        audio.className = "gen-audio";
-        audio.controls = true;
-        audio.src = item.audioUrl;
-        el.appendChild(audio);
-        return;
-      }
       const html = window.marked ? window.marked.parse(item.text || "", { gfm: true, breaks: true }) : (item.text || "");
       el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { ADD_TAGS: ["img"], ADD_ATTR: ["src", "alt", "class"] }) : html;
       if (window.renderMathInElement) window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
@@ -502,7 +483,7 @@
       const entries = s.messages.map((m, idx) => ({ ...m, _idx: idx })).filter((m) => !q || m.text.toLowerCase().includes(q));
       chatEl.innerHTML = "";
       if (!s.messages.length) {
-        chatEl.innerHTML = `<div class="welcome"><div class="sparkle">G</div><h1>Where should we start?</h1></div>`;
+        chatEl.innerHTML = `<div class="welcome"><div class="sparkle">G</div><h1>GEZAHEGN AI ASK ME ANYTHINGS</h1></div>`;
         return;
       }
       for (const item of entries) {
@@ -527,7 +508,7 @@
           div.appendChild(cWrap);
         }
 
-        if (item.role === "bot" && item.text && !item.imageDataUrl && !item.videoUrl && !item.audioUrl) {
+        if (item.role === "bot" && item.text) {
           const prevUser = s.messages.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div"); actions.className = "msg-actions";
 
@@ -567,7 +548,7 @@
 
           const docxBtn = document.createElement("button"); docxBtn.type = "button"; docxBtn.className = "pill-btn"; docxBtn.textContent = "Save DOCX";
           docxBtn.addEventListener("click", async () => {
-            const res = await apiFetch("/export/docx", { method: "POST", body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: GEZEHEGN_ENGINE_MODEL }) });
+            const res = await apiFetch("/export/docx", { method: "POST", body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: ENGINE_PROFILE }) });
             if (!res.ok) { statusEl.textContent = `DOCX failed (${res.status})`; return; }
             const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "gezehegn-ai-response.docx"; a.click(); URL.revokeObjectURL(url);
           });
@@ -590,7 +571,6 @@
     function renderChips() {
       activeChipsEl.innerHTML = "";
       const add = (label, fn) => { const c = document.createElement("span"); c.className = "chip"; c.textContent = label + " "; const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.onclick = fn; c.appendChild(x); activeChipsEl.appendChild(c); };
-      if (mediaMode) add(`Mode: Create ${mediaMode}`, () => { mediaMode = null; renderChips(); });
       if (webSearchToggle.checked) add("Web search: ON", () => { webSearchToggle.checked = false; localStorage.setItem(WEB_SEARCH_KEY, "0"); renderChips(); });
       if (activeSkill) add(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
       pendingSources.forEach((src, i) => add(`Source: ${src}`, () => { pendingSources.splice(i, 1); renderChips(); }));
@@ -630,15 +610,6 @@
       skillsSubmenu.classList.toggle("hidden");
       if (!toolsMenu.classList.contains("hidden")) positionToolsMenu();
     });
-    const setMediaMode = (mode) => {
-      toolsMenu.classList.add("hidden");
-      mediaMode = mode;
-      renderChips();
-      promptEl.focus();
-    };
-    document.getElementById("menuImageBtn").addEventListener("click", () => setMediaMode("image"));
-    document.getElementById("menuVideoBtn").addEventListener("click", () => setMediaMode("video"));
-    document.getElementById("menuMusicBtn").addEventListener("click", () => setMediaMode("music"));
 
     document.getElementById("menuSourceBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
     document.getElementById("menuUploadBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); fileInput.click(); });
@@ -675,15 +646,15 @@
 
     function formatDetail(detail, fallbackStatus) {
       if (!detail) return `Request failed (${fallbackStatus}).`;
-      if (typeof detail === "string") return detail;
+      if (typeof detail === "string") return sanitizeErrorText(detail);
       if (Array.isArray(detail)) {
-        return detail.map((err) => {
+        return sanitizeErrorText(detail.map((err) => {
           if (typeof err === "string") return err;
           const loc = Array.isArray(err?.loc) ? err.loc.join(".") : "";
           return loc ? `${loc}: ${err.msg || JSON.stringify(err)}` : (err?.msg || JSON.stringify(err));
-        }).join(" | ");
+        }).join(" | "));
       }
-      return JSON.stringify(detail);
+      return sanitizeErrorText(JSON.stringify(detail));
     }
 
     async function parseJsonOrText(res) {
@@ -691,73 +662,14 @@
       try { return raw ? JSON.parse(raw) : {}; } catch { return { detail: raw }; }
     }
 
-    async function generateMedia(mode, promptText) {
-      const cleanPrompt = String(promptText || "").trim();
-      if (!cleanPrompt || sendBtn.disabled) return;
-
-      addMessage("user", `[${mode.toUpperCase()}] ${cleanPrompt}`);
-      promptEl.value = "";
-      sendBtn.disabled = true;
-      statusEl.textContent = `Gezehegn AI Mode: generating ${mode}...`;
-
-      try {
-        if (mode === "image") {
-          const res = await apiFetch("/image", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt, model: IMAGE_MODEL }) });
-          const data = await parseJsonOrText(res);
-          if (!res.ok) throw new Error(`${res.status}: ${formatDetail(data.detail ?? data.error, res.status)}`);
-          const url = data.image_data_url || (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
-          if (!url) throw new Error("Response returned 200 OK without image data.");
-          addMessage("bot", "Generated by Gezehegn AI Mode", { imageDataUrl: url });
-        } else if (mode === "music") {
-          const res = await apiFetch("/music", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt }) });
-          const data = await parseJsonOrText(res);
-          if (!res.ok) throw new Error(`${res.status}: ${formatDetail(data.detail ?? data.error, res.status)}`);
-          const url = data.audio_url || (data.audio_base64 ? `data:${data.mime_type || "audio/mpeg"};base64,${data.audio_base64}` : "");
-          if (!url) throw new Error("Response returned 200 OK without audio data.");
-          addMessage("bot", "Audio generated by Gezehegn AI Mode", { audioUrl: url });
-        } else if (mode === "video") {
-          const startRes = await apiFetch("/video", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt }) });
-          const startData = await parseJsonOrText(startRes);
-          if (!startRes.ok) throw new Error(`${startRes.status}: ${formatDetail(startData.detail ?? startData.error, startRes.status)}`);
-
-          let videoUrl = startData.video_url || "";
-          for (let i = 0; i < 40 && !videoUrl; i++) {
-            statusEl.textContent = `Gezehegn AI Mode: rendering video... (${i + 1}/40)`;
-            await new Promise((r) => setTimeout(r, 3000));
-            const pollRes = await apiFetch(`/video/${encodeURIComponent(startData.job_id)}`);
-            const pollData = await parseJsonOrText(pollRes);
-            if (!pollRes.ok) throw new Error(`${pollRes.status}: ${formatDetail(pollData.detail ?? pollData.error, pollRes.status)}`);
-            if (pollData.status === "failed") throw new Error(pollData.error || "Video generation failed");
-            if (pollData.video_url) videoUrl = pollData.video_url;
-          }
-          if (!videoUrl) throw new Error("Video timed out while polling.");
-          addMessage("bot", "Video generated by Gezehegn AI Mode", { videoUrl });
-        }
-        statusEl.textContent = "Ready.";
-        await refreshMe();
-      } catch (err) {
-        statusEl.textContent = `${mode} error: ${err.message}`;
-        addMessage("bot", `**${mode.toUpperCase()} Error:** ${err.message}`);
-      } finally {
-        sendBtn.disabled = false;
-        promptEl.focus();
-      }
-    }
-
     async function sendChat() {
       const text = promptEl.value.trim();
       if (!text) return;
-      if (mediaMode) {
-        const mode = mediaMode;
-        mediaMode = null;
-        renderChips();
-        return generateMedia(mode, text);
-      }
       const taskPrefix = composerMode === "task" ? "Execute this as a structured step-by-step task:\n" : "";
       const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
       const payload = {
         prompt: taskPrefix + text + extra,
-        model: GEZEHEGN_ENGINE_MODEL,
+        model: ENGINE_PROFILE,
         personal_mode: personalToggle.checked,
         web_search: webSearchToggle.checked,
         skill_instruction: activeSkill ? activeSkill.instruction : null,
@@ -778,7 +690,7 @@
               const raw = line.slice(6).trim(); if (raw === "[DONE]") { saveState(); renderChat(); await refreshMe(); return; }
               const obj = JSON.parse(raw);
               if (Array.isArray(obj.citations)) { bot.citations = obj.citations; saveState(); renderChat(); }
-              if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
+              if (obj.delta) { bot.text += sanitizeErrorText(obj.delta); saveState(); renderChat(); }
             }
           }
         }
@@ -787,7 +699,7 @@
         if (Array.isArray(d.citations)) bot.citations = d.citations;
         bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${formatDetail(d.detail, fallback.status)}`;
         saveState(); renderChat(); await refreshMe();
-      } catch (err) { bot.text = `Network error: ${err.message}`; saveState(); renderChat(); }
+      } catch (err) { bot.text = `Network error: ${sanitizeErrorText(err.message)}`; saveState(); renderChat(); }
       finally { sendBtn.disabled = false; promptEl.focus(); }
     }
 
