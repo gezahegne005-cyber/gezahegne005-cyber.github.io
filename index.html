@@ -100,6 +100,15 @@
     const statusEl = document.getElementById("status");
 
     let history = loadHistory();
+    let lastRender = 0;
+
+    function renderStreamingBubble(botEntry, force = false) {
+      const now = performance.now();
+      if (!force && now - lastRender < 150) return;
+      lastRender = now;
+      saveHistory();
+      renderChat();
+    }
 
     function loadHistory() {
       try {
@@ -292,17 +301,20 @@
           const line = p.split("\n").find((l) => l.startsWith("data: "));
           if (!line) continue;
           const payload = line.slice(6).trim();
-          if (payload === "[DONE]") return gotAny;
+          if (payload === "[DONE]") {
+            renderStreamingBubble(botEntry, true);
+            return gotAny;
+          }
           const parsed = JSON.parse(payload);
           if (parsed.error) return false;
           if (parsed.delta) {
             botEntry.text += parsed.delta;
             gotAny = true;
-            saveHistory();
-            renderChat();
+            renderStreamingBubble(botEntry);
           }
         }
       }
+      renderStreamingBubble(botEntry, true);
       return gotAny;
     }
 
