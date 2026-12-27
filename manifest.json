@@ -1,0 +1,10 @@
+{
+  "name": "Gezehegn AI",
+  "short_name": "Gezehegn AI",
+  "start_url": "https://gezahegne005-cyber.github.io/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "description": "Text chat assistant with local history, multi-format exports, and fast streaming."
+}
