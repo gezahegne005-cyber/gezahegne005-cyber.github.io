@@ -5,22 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
   <meta name="robots" content="index, follow" />
-  <meta name="description" content="Gezehegn AI Mode — unified assistant for chat, tasks, research, and exports." />
-  <meta property="og:title" content="Gezehegn AI" />
+  <meta name="description" content="Gezehegn AI (gezahegnai) Mode — unified assistant for chat, tasks, research, citations, and DOCX/MD/CSV/JSON exports." />
+  <link rel="canonical" href="https://gezahegne005-cyber.github.io/" />
+  <meta property="og:title" content="Gezehegn AI (gezahegnai)" />
   <meta property="og:description" content="GEZAHEGN AI ASK ME ANYTHINGS — chat, structured tasks, citations, and DOCX/MD/CSV/JSON exports." />
   <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://gezahegne005-cyber.github.io/" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Gezehegn AI" />
+  <meta name="twitter:title" content="Gezehegn AI (gezahegnai)" />
   <meta name="twitter:description" content="GEZAHEGN AI ASK ME ANYTHINGS — unified assistant for chat, tasks, and exports." />
-  <title>Gezehegn AI</title>
+  <title>Gezehegn AI (gezahegnai) — Chat, Tasks &amp; Exports</title>
 
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebApplication",
       "name": "Gezehegn AI",
+      "alternateName": ["gezahegnai", "Gezehegn AI Mode"],
+      "url": "https://gezahegne005-cyber.github.io/",
       "applicationCategory": "ProductivityApplication",
-      "description": "Gezehegn AI Mode — unified assistant for chat, tasks, research, and exports."
+      "description": "Gezehegn AI (gezahegnai) Mode — unified assistant for chat, tasks, research, and exports."
     }
   </script>
 
@@ -145,7 +149,7 @@
     <div class="seo-hero">
       <div class="sparkle">G</div>
       <h1>GEZAHEGN AI ASK ME ANYTHINGS</h1>
-      <p>Gezehegn AI Mode helps with research, structured tasks, citations, and exports (TXT, MD, JSON, CSV, DOCX).</p>
+      <p>Gezehegn AI (gezahegnai) Mode helps with research, structured tasks, citations, and exports (TXT, MD, JSON, CSV, DOCX).</p>
     </div>
 
     <form id="authForm" class="auth-card">
@@ -317,6 +321,15 @@
     personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
     webSearchToggle.checked = localStorage.getItem(WEB_SEARCH_KEY) === "1";
 
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
     async function checkBackendHealth() {
       if (!backendHintEl) return;
       try {
@@ -392,12 +405,12 @@
       for (const u of data.users || []) {
         const tr = document.createElement("tr");
         tr.innerHTML = `
-          <td>${u.id}</td><td>${u.email}</td>
+          <td>${escapeHtml(u.id)}</td><td>${escapeHtml(u.email)}</td>
           <td><select data-field="role"><option value="user" ${u.role === "user" ? "selected" : ""}>user</option><option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option></select></td>
           <td><input type="checkbox" data-field="is_active" ${u.is_active ? "checked" : ""} /></td>
           <td><input type="checkbox" data-field="can_image" ${u.can_image ? "checked" : ""} /></td>
-          <td><input type="number" min="0" data-field="daily_chat_limit" value="${u.daily_chat_limit}" style="width:68px" /></td>
-          <td><input type="number" min="0" data-field="daily_image_limit" value="${u.daily_image_limit}" style="width:68px" /></td>
+          <td><input type="number" min="0" data-field="daily_chat_limit" value="${Number(u.daily_chat_limit) || 0}" style="width:68px" /></td>
+          <td><input type="number" min="0" data-field="daily_image_limit" value="${Number(u.daily_image_limit) || 0}" style="width:68px" /></td>
           <td><button type="button" class="pill-btn">Save</button></td>
         `;
         tr.querySelector("button").addEventListener("click", async () => {
@@ -489,7 +502,7 @@
       for (const s of list) {
         const div = document.createElement("div");
         div.className = `hist-item ${s.id === state.activeId ? "active" : ""}`;
-        div.innerHTML = `<div class="hist-main"><div class="hist-title">${s.title}</div><div class="hist-date">${s.messages.length} msgs</div></div><button class="hist-del" type="button">✕</button>`;
+        div.innerHTML = `<div class="hist-main"><div class="hist-title">${escapeHtml(s.title)}</div><div class="hist-date">${s.messages.length} msgs</div></div><button class="hist-del" type="button">✕</button>`;
         div.querySelector(".hist-main").addEventListener("click", () => { state.activeId = s.id; saveState(); renderSidebar(); renderChat(); closeDrawer(); });
         div.querySelector(".hist-del").addEventListener("click", (e) => {
           e.stopPropagation();
@@ -503,7 +516,7 @@
     }
 
     function renderAssistantContent(el, item) {
-      const html = window.marked ? window.marked.parse(item.text || "", { gfm: true, breaks: true }) : (item.text || "");
+      const html = window.marked ? window.marked.parse(item.text || "", { gfm: true, breaks: true }) : escapeHtml(item.text || "");
       el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { ADD_TAGS: ["img"], ADD_ATTR: ["src", "alt", "class"] }) : html;
       if (window.renderMathInElement) window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
     }
@@ -531,7 +544,7 @@
       for (const item of entries) {
         const div = document.createElement("div");
         div.className = `msg ${item.role === "user" ? "user" : "bot"}`;
-        div.innerHTML = `<div class="meta">${item.role === "user" ? "You" : "Gezehegn AI"} • ${item.timestamp}</div><div class="body"></div>`;
+        div.innerHTML = `<div class="meta">${item.role === "user" ? "You" : "Gezehegn AI"} • ${escapeHtml(item.timestamp)}</div><div class="body"></div>`;
         renderAssistantContent(div.querySelector(".body"), item);
 
         if (item.role === "bot" && Array.isArray(item.citations) && item.citations.length) {
@@ -539,7 +552,7 @@
           cWrap.className = "citations";
           cWrap.innerHTML = `<span>Sources:</span>`;
           item.citations.forEach((src, i) => {
-            if (!src || !src.url) return;
+            if (!src || !src.url || !/^https?:\/\//i.test(src.url)) return;
             const a = document.createElement("a");
             a.href = src.url;
             a.target = "_blank";
