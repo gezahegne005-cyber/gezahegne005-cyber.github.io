@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="Gezehegn AI — text, image, music, and video assistant powered by FastAPI, Gemini, and Hugging Face." />
+  <meta name="description" content="Gezehegn AI Mode — unified assistant for text, image, music, video, and web-grounded research." />
   <title>Gezehegn AI</title>
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
@@ -34,9 +34,8 @@
     .topbar { height: 58px; padding: 0 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(10px); }
     .icon-btn { width: 38px; height: 38px; border-radius: 999px; border: 0; background: transparent; color: #0f172a; font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .icon-btn:hover { background: #f1f5f9; }
-    .brand { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-    .model-select { border: 0; background: transparent; color: #64748b; font-size: 14px; font-weight: 500; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
-    .model-select:hover { background: #f1f5f9; color: #0f172a; }
+    .brand { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .mode-badge { font-size: 12px; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 3px 10px; border-radius: 999px; }
     .spacer { flex: 1; }
     .user-chip { font-size: 12px; color: #475569; padding: 5px 10px; border-radius: 999px; background: #f1f5f9; white-space: nowrap; }
     .pill-btn { border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -122,8 +121,8 @@
 <body>
   <section id="authGate" class="auth-wrap">
     <form id="authForm" class="auth-card">
-      <h2>Gezehegn AI Sign In</h2>
-      <p>Sign in with your email and password to access chat, image, music, video, and exports.</p>
+      <h2>Gezehegn AI Mode</h2>
+      <p>Sign in with your email and password to access Gezehegn AI Mode.</p>
       <div class="auth-tabs">
         <button type="button" id="tabLogin" class="active">Login</button>
         <button type="button" id="tabRegister">Register</button>
@@ -160,11 +159,7 @@
       <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="History">☰</button>
       <div class="brand">
         <span>Gezehegn AI</span>
-        <select id="modelSelect" class="model-select" title="Model">
-          <option value="gemini-3.5-flash-lite" selected>Auto</option>
-          <option value="gemini-2.5-flash">2.5 Flash</option>
-          <option value="gemini-2.5-flash-lite">2.5 Flash Lite</option>
-        </select>
+        <span class="mode-badge">Gezehegn AI Mode</span>
       </div>
       <div class="spacer"></div>
       <span id="userBadge" class="user-chip"></span>
@@ -237,7 +232,7 @@
 
   <script>
     const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
-    const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+    const GEZEHEGN_ENGINE_MODEL = "gemini-3.5-flash-lite";
     const IMAGE_MODEL = "black-forest-labs/FLUX.1-schnell";
     const TOKEN_KEY = "gezehegn_auth_token";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
@@ -274,7 +269,6 @@
     const statusActionBtn = document.getElementById("statusActionBtn");
     const historySearchEl = document.getElementById("historySearch");
     const historyListEl = document.getElementById("historyList");
-    const modelSelectEl = document.getElementById("modelSelect");
     const chatEl = document.getElementById("chat");
     const promptEl = document.getElementById("prompt");
     const searchEl = document.getElementById("searchBox");
@@ -573,7 +567,7 @@
 
           const docxBtn = document.createElement("button"); docxBtn.type = "button"; docxBtn.className = "pill-btn"; docxBtn.textContent = "Save DOCX";
           docxBtn.addEventListener("click", async () => {
-            const res = await apiFetch("/export/docx", { method: "POST", body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: modelSelectEl.value }) });
+            const res = await apiFetch("/export/docx", { method: "POST", body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: GEZEHEGN_ENGINE_MODEL }) });
             if (!res.ok) { statusEl.textContent = `DOCX failed (${res.status})`; return; }
             const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "gezehegn-ai-response.docx"; a.click(); URL.revokeObjectURL(url);
           });
@@ -704,7 +698,7 @@
       addMessage("user", `[${mode.toUpperCase()}] ${cleanPrompt}`);
       promptEl.value = "";
       sendBtn.disabled = true;
-      statusEl.textContent = `Generating ${mode}...`;
+      statusEl.textContent = `Gezehegn AI Mode: generating ${mode}...`;
 
       try {
         if (mode === "image") {
@@ -713,14 +707,14 @@
           if (!res.ok) throw new Error(`${res.status}: ${formatDetail(data.detail ?? data.error, res.status)}`);
           const url = data.image_data_url || (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
           if (!url) throw new Error("Response returned 200 OK without image data.");
-          addMessage("bot", `Generated with ${data.model || IMAGE_MODEL}`, { imageDataUrl: url });
+          addMessage("bot", "Generated by Gezehegn AI Mode", { imageDataUrl: url });
         } else if (mode === "music") {
           const res = await apiFetch("/music", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt }) });
           const data = await parseJsonOrText(res);
           if (!res.ok) throw new Error(`${res.status}: ${formatDetail(data.detail ?? data.error, res.status)}`);
           const url = data.audio_url || (data.audio_base64 ? `data:${data.mime_type || "audio/mpeg"};base64,${data.audio_base64}` : "");
           if (!url) throw new Error("Response returned 200 OK without audio data.");
-          addMessage("bot", `Music track (${data.model || "audio"})`, { audioUrl: url });
+          addMessage("bot", "Audio generated by Gezehegn AI Mode", { audioUrl: url });
         } else if (mode === "video") {
           const startRes = await apiFetch("/video", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt }) });
           const startData = await parseJsonOrText(startRes);
@@ -728,7 +722,7 @@
 
           let videoUrl = startData.video_url || "";
           for (let i = 0; i < 40 && !videoUrl; i++) {
-            statusEl.textContent = `Generating video... (${i + 1}/40)`;
+            statusEl.textContent = `Gezehegn AI Mode: rendering video... (${i + 1}/40)`;
             await new Promise((r) => setTimeout(r, 3000));
             const pollRes = await apiFetch(`/video/${encodeURIComponent(startData.job_id)}`);
             const pollData = await parseJsonOrText(pollRes);
@@ -737,7 +731,7 @@
             if (pollData.video_url) videoUrl = pollData.video_url;
           }
           if (!videoUrl) throw new Error("Video timed out while polling.");
-          addMessage("bot", "Video ready", { videoUrl });
+          addMessage("bot", "Video generated by Gezehegn AI Mode", { videoUrl });
         }
         statusEl.textContent = "Ready.";
         await refreshMe();
@@ -763,7 +757,7 @@
       const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
       const payload = {
         prompt: taskPrefix + text + extra,
-        model: modelSelectEl.value || DEFAULT_MODEL,
+        model: GEZEHEGN_ENGINE_MODEL,
         personal_mode: personalToggle.checked,
         web_search: webSearchToggle.checked,
         skill_instruction: activeSkill ? activeSkill.instruction : null,
