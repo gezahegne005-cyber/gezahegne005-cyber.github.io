@@ -69,7 +69,17 @@
     .stage { min-height: calc(100vh - 58px); display: flex; flex-direction: column; max-width: 820px; margin: 0 auto; padding: 0 16px 24px; }
     #chat { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 16px 0; overflow-y: auto; }
     .welcome { margin: auto; text-align: center; padding: 48px 12px; }
-    .sparkle { font-size: 30px; background: linear-gradient(135deg, #2563eb, #ec4899, #f59e0b); -webkit-background-clip: text; color: transparent; display: inline-block; margin-bottom: 10px; }
+    .sparkle {
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1;
+      background: linear-gradient(135deg, #2563eb, #ec4899, #f59e0b);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      display: inline-block;
+      margin-bottom: 10px;
+    }
     .welcome h1 { margin: 0; font-size: clamp(26px, 4vw, 38px); font-weight: 500; letter-spacing: -0.02em; }
 
     .msg { padding: 12px 16px; border-radius: 18px; max-width: 86%; line-height: 1.55; overflow-wrap: anywhere; }
@@ -79,6 +89,9 @@
     .body img.gen-img { display: block; max-width: 100%; max-height: 500px; border-radius: 12px; margin-top: 6px; }
     .body video.gen-video { display: block; width: 100%; max-width: 560px; border-radius: 12px; margin-top: 6px; background: #0f172a; }
     .body audio.gen-audio { display: block; width: 100%; max-width: 460px; margin-top: 8px; }
+    .citations { margin-top: 10px; padding-top: 8px; border-top: 1px solid #f1f5f9; font-size: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .citations a { color: #1d4ed8; text-decoration: none; background: #eff6ff; border: 1px solid #bfdbfe; padding: 2px 8px; border-radius: 999px; }
+    .citations a:hover { text-decoration: underline; }
     .msg-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .icon-action { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #e2e8f0; background: #ffffff; color: #475569; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .icon-action:hover { background: #f1f5f9; color: #0f172a; }
@@ -199,6 +212,10 @@
           <button id="menuMusicBtn" class="menu-item" type="button">Create music</button>
           <hr class="menu-sep" />
           <label class="menu-item">
+            <span>Web search</span>
+            <input id="webSearchToggle" type="checkbox" />
+          </label>
+          <label class="menu-item">
             <span>Personal Intelligence</span>
             <input id="personalToggle" type="checkbox" />
           </label>
@@ -225,6 +242,7 @@
     const TOKEN_KEY = "gezehegn_auth_token";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const PERSONAL_KEY = "gezehegn_personal_mode";
+    const WEB_SEARCH_KEY = "gezehegn_web_search";
 
     let authMode = "login";
     let currentUser = null;
@@ -268,12 +286,14 @@
     const activeChipsEl = document.getElementById("activeChips");
     const fileInput = document.getElementById("fileInput");
     const personalToggle = document.getElementById("personalToggle");
+    const webSearchToggle = document.getElementById("webSearchToggle");
     const skillsSubmenu = document.getElementById("skillsSubmenu");
     const modeChatBtn = document.getElementById("modeChatBtn");
     const modeTaskBtn = document.getElementById("modeTaskBtn");
     const micBtn = document.getElementById("micBtn");
 
     personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
+    webSearchToggle.checked = localStorage.getItem(WEB_SEARCH_KEY) === "1";
 
     function openDrawer() { sidebarEl.classList.add("open"); backdropEl.classList.remove("hidden"); }
     function closeDrawer() { sidebarEl.classList.remove("open"); backdropEl.classList.add("hidden"); }
@@ -488,7 +508,7 @@
       const entries = s.messages.map((m, idx) => ({ ...m, _idx: idx })).filter((m) => !q || m.text.toLowerCase().includes(q));
       chatEl.innerHTML = "";
       if (!s.messages.length) {
-        chatEl.innerHTML = `<div class="welcome"><div class="sparkle">✦</div><h1>Where should we start?</h1></div>`;
+        chatEl.innerHTML = `<div class="welcome"><div class="sparkle">G</div><h1>Where should we start?</h1></div>`;
         return;
       }
       for (const item of entries) {
@@ -496,6 +516,23 @@
         div.className = `msg ${item.role === "user" ? "user" : "bot"}`;
         div.innerHTML = `<div class="meta">${item.role === "user" ? "You" : "Gezehegn AI"} • ${item.timestamp}</div><div class="body"></div>`;
         renderAssistantContent(div.querySelector(".body"), item);
+
+        if (item.role === "bot" && Array.isArray(item.citations) && item.citations.length) {
+          const cWrap = document.createElement("div");
+          cWrap.className = "citations";
+          cWrap.innerHTML = `<span>Sources:</span>`;
+          item.citations.forEach((src, i) => {
+            if (!src || !src.url) return;
+            const a = document.createElement("a");
+            a.href = src.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = `[${i + 1}] ${src.title || src.url}`;
+            cWrap.appendChild(a);
+          });
+          div.appendChild(cWrap);
+        }
+
         if (item.role === "bot" && item.text && !item.imageDataUrl && !item.videoUrl && !item.audioUrl) {
           const prevUser = s.messages.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div"); actions.className = "msg-actions";
@@ -560,6 +597,7 @@
       activeChipsEl.innerHTML = "";
       const add = (label, fn) => { const c = document.createElement("span"); c.className = "chip"; c.textContent = label + " "; const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.onclick = fn; c.appendChild(x); activeChipsEl.appendChild(c); };
       if (mediaMode) add(`Mode: Create ${mediaMode}`, () => { mediaMode = null; renderChips(); });
+      if (webSearchToggle.checked) add("Web search: ON", () => { webSearchToggle.checked = false; localStorage.setItem(WEB_SEARCH_KEY, "0"); renderChips(); });
       if (activeSkill) add(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
       pendingSources.forEach((src, i) => add(`Source: ${src}`, () => { pendingSources.splice(i, 1); renderChips(); }));
       pendingAttachments.forEach((a, i) => add(a.name, () => { pendingAttachments.splice(i, 1); renderChips(); }));
@@ -592,6 +630,7 @@
     window.addEventListener("resize", () => { if (!toolsMenu.classList.contains("hidden")) positionToolsMenu(); });
     document.addEventListener("click", (e) => { if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) toolsMenu.classList.add("hidden"); });
     personalToggle.addEventListener("change", () => localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0"));
+    webSearchToggle.addEventListener("change", () => { localStorage.setItem(WEB_SEARCH_KEY, webSearchToggle.checked ? "1" : "0"); renderChips(); });
     document.getElementById("menuSkillsBtn").addEventListener("click", (e) => {
       e.stopPropagation();
       skillsSubmenu.classList.toggle("hidden");
@@ -722,7 +761,15 @@
       }
       const taskPrefix = composerMode === "task" ? "Execute this as a structured step-by-step task:\n" : "";
       const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
-      const payload = { prompt: taskPrefix + text + extra, model: modelSelectEl.value || DEFAULT_MODEL, personal_mode: personalToggle.checked, skill_instruction: activeSkill ? activeSkill.instruction : null, attachments: pendingAttachments, sources: pendingSources };
+      const payload = {
+        prompt: taskPrefix + text + extra,
+        model: modelSelectEl.value || DEFAULT_MODEL,
+        personal_mode: personalToggle.checked,
+        web_search: webSearchToggle.checked,
+        skill_instruction: activeSkill ? activeSkill.instruction : null,
+        attachments: pendingAttachments,
+        sources: pendingSources
+      };
       addMessage("user", text); const bot = addMessage("bot", "");
       promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; renderChips(); sendBtn.disabled = true;
       try {
@@ -735,12 +782,15 @@
             for (const p of parts) {
               const line = p.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
               const raw = line.slice(6).trim(); if (raw === "[DONE]") { saveState(); renderChat(); await refreshMe(); return; }
-              const obj = JSON.parse(raw); if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
+              const obj = JSON.parse(raw);
+              if (Array.isArray(obj.citations)) { bot.citations = obj.citations; saveState(); renderChat(); }
+              if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
             }
           }
         }
         const fallback = await apiFetch("/chat", { method: "POST", body: JSON.stringify(payload) });
         const d = await parseJsonOrText(fallback);
+        if (Array.isArray(d.citations)) bot.citations = d.citations;
         bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${formatDetail(d.detail, fallback.status)}`;
         saveState(); renderChat(); await refreshMe();
       } catch (err) { bot.text = `Network error: ${err.message}`; saveState(); renderChat(); }
@@ -768,6 +818,7 @@
     document.getElementById("expCsv").onclick = () => dl("gezehegn-ai.csv", ["timestamp,role,text", ...getActiveSession().messages.map((m) => `${esc(m.timestamp)},${esc(m.role)},${esc(m.text)}`)].join("\n"), "text/csv");
     document.getElementById("expPdf").onclick = () => window.print();
 
+    renderChips();
     bootstrapSession();
   </script>
 </body>
