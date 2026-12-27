@@ -4,8 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
+  <meta name="robots" content="index, follow" />
   <meta name="description" content="Gezehegn AI Mode — unified assistant for chat, tasks, research, and exports." />
+  <meta property="og:title" content="Gezehegn AI" />
+  <meta property="og:description" content="GEZAHEGN AI ASK ME ANYTHINGS — chat, structured tasks, citations, and DOCX/MD/CSV/JSON exports." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Gezehegn AI" />
+  <meta name="twitter:description" content="GEZAHEGN AI ASK ME ANYTHINGS — unified assistant for chat, tasks, and exports." />
   <title>Gezehegn AI</title>
+
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "Gezehegn AI",
+      "applicationCategory": "ProductivityApplication",
+      "description": "Gezehegn AI Mode — unified assistant for chat, tasks, research, and exports."
+    }
+  </script>
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
@@ -18,8 +35,11 @@
     html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, Arial, sans-serif; color: #0f172a; background: radial-gradient(circle at 65% 88%, rgba(59, 130, 246, 0.16), transparent 45%), radial-gradient(circle at 20% 80%, rgba(14, 165, 233, 0.10), transparent 40%), #ffffff; }
     .hidden { display: none !important; }
 
-    /* Auth Gate */
-    .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    /* Auth Gate + Public SEO Intro */
+    .auth-wrap { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 16px; }
+    .seo-hero { width: 100%; max-width: 560px; text-align: center; }
+    .seo-hero h1 { margin: 6px 0; font-size: clamp(22px, 3.6vw, 32px); letter-spacing: -0.02em; }
+    .seo-hero p { margin: 0 auto; max-width: 480px; color: #475569; font-size: 14px; line-height: 1.5; }
     .auth-card { width: 100%; max-width: 400px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08); }
     .auth-card h2 { margin: 0; font-size: 20px; }
     .auth-card p { margin: 0; color: #475569; font-size: 13px; }
@@ -29,6 +49,7 @@
     .auth-card input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; }
     .auth-submit { background: #2563eb; color: #ffffff; padding: 10px; border-radius: 999px; border: 0; font-weight: 700; cursor: pointer; }
     .auth-err { color: #b91c1c; font-size: 13px; min-height: 18px; }
+    .backend-hint { font-size: 12px; color: #64748b; text-align: center; }
 
     /* Top Bar */
     .topbar { height: 58px; padding: 0 16px; display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, 0.78); backdrop-filter: blur(10px); }
@@ -121,6 +142,12 @@
 </head>
 <body>
   <section id="authGate" class="auth-wrap">
+    <div class="seo-hero">
+      <div class="sparkle">G</div>
+      <h1>GEZAHEGN AI ASK ME ANYTHINGS</h1>
+      <p>Gezehegn AI Mode helps with research, structured tasks, citations, and exports (TXT, MD, JSON, CSV, DOCX).</p>
+    </div>
+
     <form id="authForm" class="auth-card">
       <h2>Gezehegn AI Mode</h2>
       <p>Sign in with your email and password to access Gezehegn AI Mode.</p>
@@ -132,6 +159,7 @@
       <input id="authPassword" type="password" required minlength="8" placeholder="Password (min 8 chars)" autocomplete="current-password" />
       <button type="submit" id="authSubmitBtn" class="auth-submit">Login</button>
       <div id="authError" class="auth-err"></div>
+      <div id="backendHint" class="backend-hint">Checking server status...</div>
     </form>
   </section>
 
@@ -252,6 +280,7 @@
     const authPasswordEl = document.getElementById("authPassword");
     const authSubmitBtn = document.getElementById("authSubmitBtn");
     const authErrorEl = document.getElementById("authError");
+    const backendHintEl = document.getElementById("backendHint");
 
     const userBadgeEl = document.getElementById("userBadge");
     const adminToggleBtn = document.getElementById("adminToggleBtn");
@@ -288,6 +317,18 @@
     personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
     webSearchToggle.checked = localStorage.getItem(WEB_SEARCH_KEY) === "1";
 
+    async function checkBackendHealth() {
+      if (!backendHintEl) return;
+      try {
+        const res = await fetch(`${BACKEND_URL}/`, { method: "GET", cache: "no-store" });
+        backendHintEl.textContent = res.ok
+          ? "Backend online (first request after idle may take up to ~50s)."
+          : "Backend waking up or busy.";
+      } catch {
+        backendHintEl.textContent = "Backend may be sleeping; signing in will wake it.";
+      }
+    }
+
     function openDrawer() { sidebarEl.classList.add("open"); backdropEl.classList.remove("hidden"); }
     function closeDrawer() { sidebarEl.classList.remove("open"); backdropEl.classList.add("hidden"); }
     toggleSidebarBtn.addEventListener("click", openDrawer);
@@ -314,6 +355,7 @@
       adminPanelEl.classList.add("hidden"); adminToggleBtn.classList.add("hidden");
       appShellEl.classList.add("hidden"); authGateEl.classList.remove("hidden");
       authErrorEl.textContent = msg;
+      checkBackendHealth();
     }
     async function apiFetch(path, options = {}) {
       const headers = { ...(options.headers || {}) };
@@ -725,6 +767,7 @@
     document.getElementById("expPdf").onclick = () => window.print();
 
     renderChips();
+    checkBackendHealth();
     bootstrapSession();
   </script>
 </body>
