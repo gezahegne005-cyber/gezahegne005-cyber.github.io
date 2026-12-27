@@ -37,11 +37,11 @@
     .auth-err { color: #b91c1c; font-size: 13px; min-height: 18px; }
 
     .layout { display: grid; grid-template-columns: 265px 1fr; gap: 16px; align-items: start; }
-    .sidebar { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 780px; position: sticky; top: 16px; }
+    .sidebar { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 780px; position: sticky; top: 16px; overflow-y: auto; }
     .sidebar-top { display: flex; gap: 8px; align-items: center; }
     .sidebar-title { font-weight: 700; font-size: 14px; flex: 1; color: #0f172a; }
     #newChatBtn { background: #16a34a; color: #ffffff; padding: 7px 10px; border-radius: 8px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; }
-    .history-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; padding-right: 2px; }
+    .history-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 120px; padding-right: 2px; }
     .hist-item { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; cursor: pointer; text-align: left; }
     .hist-item:hover { border-color: #94a3b8; }
     .hist-item.active { background: #eff6ff; border-color: #2563eb; }
@@ -70,6 +70,8 @@
     table.admin-table select { padding: 4px 6px; border-radius: 6px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; }
 
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+    .sidebar .toolbar { flex-direction: column; align-items: stretch; gap: 6px; margin-bottom: 0; }
+    .sidebar .search, .sidebar .model-select, .sidebar .toolbar button { width: 100%; min-width: 0; }
     .search { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 8px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; font-size: 13px; }
     .model-select { padding: 8px 10px; border-radius: 8px; border: 1px solid #94a3b8; background: #ffffff; color: #0f172a; font-size: 13px; }
     #chat { height: 460px; overflow-y: auto; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; background: #ffffff; display: flex; flex-direction: column; gap: 12px; }
@@ -123,7 +125,6 @@
   </style>
 </head>
 <body>
-  <!-- Login / Register Gate -->
   <section id="authGate" class="auth-wrap">
     <form id="authForm" class="auth-card">
       <h2>Gezehegn AI Sign In</h2>
@@ -139,7 +140,6 @@
     </form>
   </section>
 
-  <!-- Protected App -->
   <div id="appLayout" class="layout hidden">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
@@ -147,6 +147,20 @@
         <button id="newChatBtn" type="button">+ New Chat</button>
       </div>
       <input id="historySearch" class="search" type="search" placeholder="Filter chats..." />
+      <div class="toolbar">
+        <select id="modelSelect" class="model-select" title="Model">
+          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
+          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+        </select>
+        <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
+        <button id="clearBtn" class="danger" type="button">Clear Chat</button>
+        <button id="expTxt" class="tool" type="button">Export TXT</button>
+        <button id="expMd" class="tool" type="button">Export MD</button>
+        <button id="expJson" class="tool" type="button">Export JSON</button>
+        <button id="expCsv" class="tool" type="button">Export CSV</button>
+        <button id="expPdf" class="tool" type="button">Print / Save PDF</button>
+      </div>
       <div class="history-list" id="historyList"></div>
     </aside>
 
@@ -163,7 +177,6 @@
       <div class="sub">Authenticated workspace with role &amp; quota controls.</div>
       <div class="banner" id="status">Ready.</div>
 
-      <!-- Admin Control Panel -->
       <section id="adminPanel" class="admin-panel hidden">
         <div class="admin-head">
           <strong>Users &amp; Controls</strong>
@@ -187,21 +200,6 @@
           </table>
         </div>
       </section>
-
-      <div class="toolbar">
-        <select id="modelSelect" class="model-select" title="Model">
-          <option value="gemini-3.5-flash-lite" selected>gemini-3.5-flash-lite</option>
-          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
-        </select>
-        <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
-        <button id="clearBtn" class="danger" type="button">Clear Chat</button>
-        <button id="expTxt" class="tool" type="button">Export TXT</button>
-        <button id="expMd" class="tool" type="button">Export MD</button>
-        <button id="expJson" class="tool" type="button">Export JSON</button>
-        <button id="expCsv" class="tool" type="button">Export CSV</button>
-        <button id="expPdf" class="tool" type="button">Print / Save PDF</button>
-      </div>
 
       <div id="chat"></div>
 
@@ -424,7 +422,6 @@
       renderChat();
     }
 
-    // Chat & History State
     const SKILLS = [
       { name: "Biostatistics Helper", instruction: "Explain statistical models step by step with LaTeX formulas and assumptions." },
       { name: "R / Stata Code", instruction: "Provide clean, runnable R or Stata code with brief comments explaining each line." },
