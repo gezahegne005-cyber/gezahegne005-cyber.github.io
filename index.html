@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
-  <meta name="description" content="Gezehegn AI — text and image assistant powered by FastAPI, Gemini, and Hugging Face, with saved history drawer and multi-format exports." />
+  <meta name="description" content="Gezehegn AI — text, image, music, and video assistant powered by FastAPI, Gemini, and Hugging Face." />
   <title>Gezehegn AI</title>
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
@@ -38,7 +38,7 @@
     .model-select { border: 0; background: transparent; color: #64748b; font-size: 14px; font-weight: 500; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
     .model-select:hover { background: #f1f5f9; color: #0f172a; }
     .spacer { flex: 1; }
-    .user-chip { font-size: 12px; color: #475569; padding: 5px 10px; border-radius: 999px; background: #f1f5f9; }
+    .user-chip { font-size: 12px; color: #475569; padding: 5px 10px; border-radius: 999px; background: #f1f5f9; white-space: nowrap; }
     .pill-btn { border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
     .pill-btn:hover { background: #f8fafc; }
     .pill-btn.danger { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
@@ -77,6 +77,8 @@
     .bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; align-self: flex-start; }
     .meta { font-size: 11px; color: #64748b; margin-bottom: 6px; }
     .body img.gen-img { display: block; max-width: 100%; max-height: 500px; border-radius: 12px; margin-top: 6px; }
+    .body video.gen-video { display: block; width: 100%; max-width: 560px; border-radius: 12px; margin-top: 6px; background: #0f172a; }
+    .body audio.gen-audio { display: block; width: 100%; max-width: 460px; margin-top: 8px; }
     .msg-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
     .icon-action { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #e2e8f0; background: #ffffff; color: #475569; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .icon-action:hover { background: #f1f5f9; color: #0f172a; }
@@ -89,7 +91,7 @@
 
     .composer-card { position: relative; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 28px; padding: 12px 16px; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06); }
     .composer-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #64748b; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; margin-bottom: 8px; gap: 8px; }
-    .composer-meta button { border: 0; background: transparent; color: #0f172a; font-weight: 600; cursor: pointer; padding: 0; }
+    .composer-meta button { border: 0; background: transparent; color: #0f172a; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 10px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
     .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; }
@@ -108,7 +110,7 @@
   <section id="authGate" class="auth-wrap">
     <form id="authForm" class="auth-card">
       <h2>Gezehegn AI Sign In</h2>
-      <p>Sign in with your email and password to access chat, image generation, and exports.</p>
+      <p>Sign in with your email and password to access chat, image, music, video, and exports.</p>
       <div class="auth-tabs">
         <button type="button" id="tabLogin" class="active">Login</button>
         <button type="button" id="tabRegister">Register</button>
@@ -193,6 +195,9 @@
           <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
           <hr class="menu-sep" />
           <button id="menuImageBtn" class="menu-item" type="button">Create image</button>
+          <button id="menuVideoBtn" class="menu-item" type="button">Create video</button>
+          <button id="menuMusicBtn" class="menu-item" type="button">Create music</button>
+          <hr class="menu-sep" />
           <label class="menu-item">
             <span>Personal Intelligence</span>
             <input id="personalToggle" type="checkbox" />
@@ -224,6 +229,7 @@
     let authMode = "login";
     let currentUser = null;
     let composerMode = "chat";
+    let mediaMode = null; // null | "image" | "video" | "music"
 
     const authGateEl = document.getElementById("authGate");
     const appShellEl = document.getElementById("appShell");
@@ -361,13 +367,27 @@
     });
     refreshUsersBtn.addEventListener("click", loadAdminUsers);
 
+    function renderUserBadge() {
+      if (!currentUser) { userBadgeEl.textContent = ""; return; }
+      const q = currentUser.chats_used_today !== undefined
+        ? ` • C:${currentUser.chats_used_today}/${currentUser.daily_chat_limit} I:${currentUser.images_used_today}/${currentUser.daily_image_limit}`
+        : "";
+      userBadgeEl.textContent = `${currentUser.email} (${currentUser.role})${q}`;
+    }
+
+    async function refreshMe() {
+      const res = await apiFetch("/auth/me");
+      if (!res.ok) return false;
+      currentUser = await res.json();
+      renderUserBadge();
+      adminToggleBtn.classList.toggle("hidden", currentUser.role !== "admin");
+      return true;
+    }
+
     async function bootstrapSession() {
       if (!getToken()) return forceLogout("");
-      const res = await apiFetch("/auth/me");
-      if (!res.ok) return;
-      currentUser = await res.json();
-      userBadgeEl.textContent = `${currentUser.email} (${currentUser.role})`;
-      adminToggleBtn.classList.toggle("hidden", currentUser.role !== "admin");
+      const ok = await refreshMe();
+      if (!ok) return;
       authGateEl.classList.add("hidden");
       appShellEl.classList.remove("hidden");
       renderSidebar(); renderChat();
@@ -381,7 +401,7 @@
     ];
 
     let state = loadState();
-    let pendingAttachments = [], pendingTextContext = [], pendingSources = [], activeSkill = null, imageMode = false;
+    let pendingAttachments = [], pendingTextContext = [], pendingSources = [], activeSkill = null;
 
     function createSession(messages = []) {
       const now = new Date().toISOString();
@@ -422,7 +442,30 @@
     }
 
     function renderAssistantContent(el, item) {
-      if (item.imageDataUrl) { const img = document.createElement("img"); img.className = "gen-img"; img.src = item.imageDataUrl; el.appendChild(img); return; }
+      if (item.imageDataUrl) {
+        const img = document.createElement("img");
+        img.className = "gen-img";
+        img.src = item.imageDataUrl;
+        el.appendChild(img);
+        return;
+      }
+      if (item.videoUrl) {
+        const video = document.createElement("video");
+        video.className = "gen-video";
+        video.controls = true;
+        video.playsInline = true;
+        video.src = item.videoUrl;
+        el.appendChild(video);
+        return;
+      }
+      if (item.audioUrl) {
+        const audio = document.createElement("audio");
+        audio.className = "gen-audio";
+        audio.controls = true;
+        audio.src = item.audioUrl;
+        el.appendChild(audio);
+        return;
+      }
       const html = window.marked ? window.marked.parse(item.text || "", { gfm: true, breaks: true }) : (item.text || "");
       el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { ADD_TAGS: ["img"], ADD_ATTR: ["src", "alt", "class"] }) : html;
       if (window.renderMathInElement) window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
@@ -453,7 +496,7 @@
         div.className = `msg ${item.role === "user" ? "user" : "bot"}`;
         div.innerHTML = `<div class="meta">${item.role === "user" ? "You" : "Gezehegn AI"} • ${item.timestamp}</div><div class="body"></div>`;
         renderAssistantContent(div.querySelector(".body"), item);
-        if (item.role === "bot" && item.text && !item.imageDataUrl) {
+        if (item.role === "bot" && item.text && !item.imageDataUrl && !item.videoUrl && !item.audioUrl) {
           const prevUser = s.messages.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div"); actions.className = "msg-actions";
 
@@ -516,7 +559,7 @@
     function renderChips() {
       activeChipsEl.innerHTML = "";
       const add = (label, fn) => { const c = document.createElement("span"); c.className = "chip"; c.textContent = label + " "; const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.onclick = fn; c.appendChild(x); activeChipsEl.appendChild(c); };
-      if (imageMode) add("Mode: Create image", () => { imageMode = false; renderChips(); });
+      if (mediaMode) add(`Mode: Create ${mediaMode}`, () => { mediaMode = null; renderChips(); });
       if (activeSkill) add(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
       pendingSources.forEach((src, i) => add(`Source: ${src}`, () => { pendingSources.splice(i, 1); renderChips(); }));
       pendingAttachments.forEach((a, i) => add(a.name, () => { pendingAttachments.splice(i, 1); renderChips(); }));
@@ -554,7 +597,16 @@
       skillsSubmenu.classList.toggle("hidden");
       if (!toolsMenu.classList.contains("hidden")) positionToolsMenu();
     });
-    document.getElementById("menuImageBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); imageMode = true; renderChips(); promptEl.focus(); });
+    const setMediaMode = (mode) => {
+      toolsMenu.classList.add("hidden");
+      mediaMode = mode;
+      renderChips();
+      promptEl.focus();
+    };
+    document.getElementById("menuImageBtn").addEventListener("click", () => setMediaMode("image"));
+    document.getElementById("menuVideoBtn").addEventListener("click", () => setMediaMode("video"));
+    document.getElementById("menuMusicBtn").addEventListener("click", () => setMediaMode("music"));
+
     document.getElementById("menuSourceBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
     document.getElementById("menuUploadBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); fileInput.click(); });
     document.getElementById("menuScreenBtn").addEventListener("click", async () => {
@@ -588,10 +640,86 @@
       micBtn.addEventListener("click", () => { statusEl.textContent = "Voice input not supported in this browser."; });
     }
 
+    function formatDetail(detail, fallbackStatus) {
+      if (!detail) return `Request failed (${fallbackStatus}).`;
+      if (typeof detail === "string") return detail;
+      if (Array.isArray(detail)) {
+        return detail.map((err) => {
+          if (typeof err === "string") return err;
+          const loc = Array.isArray(err?.loc) ? err.loc.join(".") : "";
+          return loc ? `${loc}: ${err.msg || JSON.stringify(err)}` : (err?.msg || JSON.stringify(err));
+        }).join(" | ");
+      }
+      return JSON.stringify(detail);
+    }
+
+    async function parseJsonOrText(res) {
+      const raw = await res.text();
+      try { return raw ? JSON.parse(raw) : {}; } catch { return { detail: raw }; }
+    }
+
+    async function generateMedia(mode, promptText) {
+      const cleanPrompt = String(promptText || "").trim();
+      if (!cleanPrompt || sendBtn.disabled) return;
+
+      addMessage("user", `[${mode.toUpperCase()}] ${cleanPrompt}`);
+      promptEl.value = "";
+      sendBtn.disabled = true;
+      statusEl.textContent = `Generating ${mode}...`;
+
+      try {
+        if (mode === "image") {
+          const res = await apiFetch("/image", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt, model: IMAGE_MODEL }) });
+          const data = await parseJsonOrText(res);
+          if (!res.ok) throw new Error(`${res.status}: ${formatDetail(data.detail ?? data.error, res.status)}`);
+          const url = data.image_data_url || (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
+          if (!url) throw new Error("Response returned 200 OK without image data.");
+          addMessage("bot", `Generated with ${data.model || IMAGE_MODEL}`, { imageDataUrl: url });
+        } else if (mode === "music") {
+          const res = await apiFetch("/music", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt }) });
+          const data = await parseJsonOrText(res);
+          if (!res.ok) throw new Error(`${res.status}: ${formatDetail(data.detail ?? data.error, res.status)}`);
+          const url = data.audio_url || (data.audio_base64 ? `data:${data.mime_type || "audio/mpeg"};base64,${data.audio_base64}` : "");
+          if (!url) throw new Error("Response returned 200 OK without audio data.");
+          addMessage("bot", `Music track (${data.model || "audio"})`, { audioUrl: url });
+        } else if (mode === "video") {
+          const startRes = await apiFetch("/video", { method: "POST", body: JSON.stringify({ prompt: cleanPrompt }) });
+          const startData = await parseJsonOrText(startRes);
+          if (!startRes.ok) throw new Error(`${startRes.status}: ${formatDetail(startData.detail ?? startData.error, startRes.status)}`);
+
+          let videoUrl = startData.video_url || "";
+          for (let i = 0; i < 40 && !videoUrl; i++) {
+            statusEl.textContent = `Generating video... (${i + 1}/40)`;
+            await new Promise((r) => setTimeout(r, 3000));
+            const pollRes = await apiFetch(`/video/${encodeURIComponent(startData.job_id)}`);
+            const pollData = await parseJsonOrText(pollRes);
+            if (!pollRes.ok) throw new Error(`${pollRes.status}: ${formatDetail(pollData.detail ?? pollData.error, pollRes.status)}`);
+            if (pollData.status === "failed") throw new Error(pollData.error || "Video generation failed");
+            if (pollData.video_url) videoUrl = pollData.video_url;
+          }
+          if (!videoUrl) throw new Error("Video timed out while polling.");
+          addMessage("bot", "Video ready", { videoUrl });
+        }
+        statusEl.textContent = "Ready.";
+        await refreshMe();
+      } catch (err) {
+        statusEl.textContent = `${mode} error: ${err.message}`;
+        addMessage("bot", `**${mode.toUpperCase()} Error:** ${err.message}`);
+      } finally {
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
+    }
+
     async function sendChat() {
       const text = promptEl.value.trim();
       if (!text) return;
-      if (imageMode) { imageMode = false; renderChips(); return generateImage(text); }
+      if (mediaMode) {
+        const mode = mediaMode;
+        mediaMode = null;
+        renderChips();
+        return generateMedia(mode, text);
+      }
       const taskPrefix = composerMode === "task" ? "Execute this as a structured step-by-step task:\n" : "";
       const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
       const payload = { prompt: taskPrefix + text + extra, model: modelSelectEl.value || DEFAULT_MODEL, personal_mode: personalToggle.checked, skill_instruction: activeSkill ? activeSkill.instruction : null, attachments: pendingAttachments, sources: pendingSources };
@@ -606,96 +734,29 @@
             buf += dec.decode(value, { stream: true }); const parts = buf.split("\n\n"); buf = parts.pop() || "";
             for (const p of parts) {
               const line = p.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
-              const raw = line.slice(6).trim(); if (raw === "[DONE]") { saveState(); renderChat(); return; }
+              const raw = line.slice(6).trim(); if (raw === "[DONE]") { saveState(); renderChat(); await refreshMe(); return; }
               const obj = JSON.parse(raw); if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
             }
           }
         }
         const fallback = await apiFetch("/chat", { method: "POST", body: JSON.stringify(payload) });
-        const d = await fallback.json().catch(() => ({}));
-        bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${d.detail || "Request failed"}`;
-        saveState(); renderChat();
+        const d = await parseJsonOrText(fallback);
+        bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${formatDetail(d.detail, fallback.status)}`;
+        saveState(); renderChat(); await refreshMe();
       } catch (err) { bot.text = `Network error: ${err.message}`; saveState(); renderChat(); }
       finally { sendBtn.disabled = false; promptEl.focus(); }
     }
 
-    async function generateImage(promptText) {
-      const cleanPrompt = String(promptText || "").trim();
-      if (!cleanPrompt) {
-        statusEl.textContent = "Enter an image prompt first.";
-        promptEl.focus();
-        return;
-      }
-      if (sendBtn.disabled) return;
-
-      addMessage("user", `[Image] ${cleanPrompt}`);
-      promptEl.value = "";
-      sendBtn.disabled = true;
-      statusEl.textContent = `Generating image (${IMAGE_MODEL})...`;
-
-      const formatDetail = (detail, fallbackStatus) => {
-        if (!detail) return `Request failed (${fallbackStatus}).`;
-        if (typeof detail === "string") return detail;
-        if (Array.isArray(detail)) {
-          return detail
-            .map((err) => {
-              if (typeof err === "string") return err;
-              const loc = Array.isArray(err?.loc) ? err.loc.join(".") : "";
-              return loc ? `${loc}: ${err.msg || JSON.stringify(err)}` : (err?.msg || JSON.stringify(err));
-            })
-            .join(" | ");
-        }
-        return JSON.stringify(detail);
-      };
-
-      try {
-        const res = await apiFetch("/image", {
-          method: "POST",
-          body: JSON.stringify({ prompt: cleanPrompt, model: IMAGE_MODEL })
-        });
-
-        const rawText = await res.text();
-        let data = {};
-        try {
-          data = rawText ? JSON.parse(rawText) : {};
-        } catch {
-          data = { detail: rawText };
-        }
-
-        if (!res.ok) {
-          const reason = formatDetail(data.detail ?? data.error ?? data.message, res.status);
-          statusEl.textContent = `Image error ${res.status}: ${reason}`;
-          addMessage("bot", `**Image Error (${res.status}):** ${reason}`);
-          return;
-        }
-
-        const url =
-          data.image_data_url ||
-          (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
-
-        if (!url) {
-          statusEl.textContent = "Image response had no image data.";
-          addMessage("bot", "**Image Error:** Response returned 200 OK without image data.");
-          return;
-        }
-
-        statusEl.textContent = "Image generated.";
-        addMessage("bot", `Generated with ${data.model || IMAGE_MODEL}`, { imageDataUrl: url });
-      } catch (err) {
-        statusEl.textContent = `Network error: ${err.message}`;
-        addMessage("bot", `**Network Error:** ${err.message}`);
-      } finally {
-        sendBtn.disabled = false;
-        promptEl.focus();
-      }
+    function startNewChat() {
+      const f = createSession(); state.sessions.unshift(f); state.activeId = f.id;
+      statusEl.textContent = "Ready.";
+      saveState(); renderSidebar(); renderChat(); closeDrawer();
     }
-
-    function startNewChat() { const f = createSession(); state.sessions.unshift(f); state.activeId = f.id; saveState(); renderSidebar(); renderChat(); closeDrawer(); }
     newChatBtn.addEventListener("click", startNewChat);
     statusActionBtn.addEventListener("click", startNewChat);
     historySearchEl.addEventListener("input", renderSidebar);
     searchEl.addEventListener("input", renderChat);
-    clearBtn.addEventListener("click", () => { const s = getActiveSession(); s.messages = []; s.title = "New Chat"; saveState(); renderSidebar(); renderChat(); });
+    clearBtn.addEventListener("click", () => { const s = getActiveSession(); s.messages = []; s.title = "New Chat"; statusEl.textContent = "Ready."; saveState(); renderSidebar(); renderChat(); });
     sendBtn.addEventListener("click", sendChat);
     promptEl.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 
