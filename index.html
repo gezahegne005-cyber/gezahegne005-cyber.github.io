@@ -21,9 +21,23 @@
 
   <style>
     * { box-sizing: border-box; }
-    body { font-family: system-ui, Arial, sans-serif; max-width: 1180px; margin: 20px auto; padding: 0 14px; background: #0f172a; color: #e2e8f0; }
+    body { font-family: system-ui, Arial, sans-serif; max-width: 1240px; margin: 20px auto; padding: 0 14px; background: #0f172a; color: #e2e8f0; }
+    .hidden { display: none !important; }
+
+    /* Auth Gate */
+    .auth-wrap { min-height: 80vh; display: flex; align-items: center; justify-content: center; }
+    .auth-card { width: 100%; max-width: 400px; background: #020617; border: 1px solid #334155; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+    .auth-card h2 { margin: 0; font-size: 20px; }
+    .auth-card p { margin: 0; color: #94a3b8; font-size: 13px; }
+    .auth-tabs { display: flex; gap: 8px; }
+    .auth-tabs button { flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #cbd5e1; cursor: pointer; font-weight: 600; }
+    .auth-tabs button.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .auth-card input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    .auth-submit { background: #22c55e; color: #052e16; padding: 10px; border-radius: 8px; border: 0; font-weight: 700; cursor: pointer; }
+    .auth-err { color: #fca5a5; font-size: 13px; min-height: 18px; }
+
     .layout { display: grid; grid-template-columns: 265px 1fr; gap: 16px; align-items: start; }
-    .sidebar { background: #020617; border: 1px solid #334155; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 760px; position: sticky; top: 16px; }
+    .sidebar { background: #020617; border: 1px solid #334155; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; max-height: 780px; position: sticky; top: 16px; }
     .sidebar-top { display: flex; gap: 8px; align-items: center; }
     .sidebar-title { font-weight: 700; font-size: 14px; flex: 1; }
     #newChatBtn { background: #22c55e; color: #052e16; padding: 7px 10px; border-radius: 8px; border: 0; font-weight: 700; font-size: 12px; cursor: pointer; }
@@ -38,39 +52,39 @@
     .hist-del:hover { background: #7f1d1d; color: #fef2f2; }
 
     .main { min-width: 0; }
-    .header-row { display: flex; align-items: center; gap: 10px; }
-    h1 { margin: 0 0 4px; }
+    .header-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    h1 { margin: 0 0 4px; flex: 1; }
+    .user-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #cbd5e1; }
     #toggleSidebarBtn { display: none; background: #334155; color: #f8fafc; padding: 7px 10px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; }
     .sub { color: #94a3b8; font-size: 14px; margin-bottom: 12px; }
     .banner { background: #1e293b; border: 1px solid #334155; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; color: #cbd5e1; }
+
+    /* Admin Panel */
+    .admin-panel { background: #020617; border: 1px solid #38bdf8; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    .admin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .admin-table-wrap { overflow-x: auto; }
+    table.admin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    table.admin-table th, table.admin-table td { border: 1px solid #334155; padding: 6px 8px; text-align: left; }
+    table.admin-table th { background: #0f172a; }
+    table.admin-table input[type="number"] { width: 72px; padding: 4px 6px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    table.admin-table select { padding: 4px 6px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
     .search { flex: 1; min-width: 180px; padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #020617; color: #fff; font-size: 13px; }
     .model-select { padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #020617; color: #e2e8f0; font-size: 13px; }
-    #chat { height: 480px; overflow-y: auto; border: 1px solid #334155; border-radius: 10px; padding: 14px; background: #020617; display: flex; flex-direction: column; gap: 12px; }
+    #chat { height: 460px; overflow-y: auto; border: 1px solid #334155; border-radius: 10px; padding: 14px; background: #020617; display: flex; flex-direction: column; gap: 12px; }
     .msg { padding: 12px 14px; border-radius: 10px; max-width: 88%; line-height: 1.55; overflow-wrap: anywhere; }
     .user { background: #2563eb; color: #fff; align-self: flex-end; white-space: pre-wrap; }
     .bot { background: #1e293b; color: #e2e8f0; align-self: flex-start; }
     .meta { font-size: 11px; opacity: 0.78; margin-bottom: 6px; }
     .body h1, .body h2, .body h3 { margin: 12px 0 6px; line-height: 1.3; color: #f8fafc; }
-    .body h1 { font-size: 18px; }
-    .body h2 { font-size: 16px; }
-    .body h3 { font-size: 14.5px; }
     .body p { margin: 0 0 8px; }
     .body p:last-child { margin-bottom: 0; }
     .body ul, .body ol { margin: 4px 0 10px; padding-left: 22px; }
-    .body li { margin-bottom: 4px; }
-    .body hr { border: 0; border-top: 1px solid #334155; margin: 10px 0; }
-    .body code { background: #0f172a; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
     .body pre { background: #0f172a; border: 1px solid #334155; padding: 10px; border-radius: 8px; overflow-x: auto; margin: 8px 0; }
-    .body pre code { background: transparent; padding: 0; }
-    .body table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
-    .body th, .body td { border: 1px solid #334155; padding: 6px 8px; text-align: left; }
-    .body th { background: #0f172a; }
-    .body .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
     .body img.gen-img { display: block; max-width: 100%; width: auto; max-height: 520px; border-radius: 8px; border: 1px solid #334155; margin-top: 6px; }
     .msg-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .action-btn { padding: 5px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .action-btn:hover:not(:disabled) { background: #334155; }
 
     .composer { position: relative; margin-top: 12px; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -78,7 +92,6 @@
     .chip button { background: transparent; color: #94a3b8; border: 0; padding: 0; font-size: 12px; cursor: pointer; }
     #toolsBtn { background: #334155; color: #f8fafc; font-size: 18px; line-height: 1; padding: 0 13px; border-radius: 8px; }
     .tools-menu { position: absolute; bottom: 52px; left: 0; width: 270px; background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 6px; box-shadow: 0 12px 30px rgba(0,0,0,0.45); z-index: 50; display: flex; flex-direction: column; gap: 2px; }
-    .tools-menu.hidden, .skills-submenu.hidden { display: none; }
     .menu-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; background: transparent; color: #e2e8f0; padding: 9px 10px; border-radius: 8px; font-size: 13px; font-weight: 500; text-align: left; }
     .menu-item:hover { background: #1e293b; }
     .menu-sep { border: 0; border-top: 1px solid #334155; margin: 4px 0; }
@@ -104,17 +117,27 @@
       .sidebar { position: static; max-height: 260px; }
       .sidebar.collapsed { display: none; }
     }
-    @media print {
-      body { background: #fff; color: #000; max-width: none; margin: 0; }
-      .sidebar, .toolbar, .composer, .msg-actions, #status, .sub, #toggleSidebarBtn { display: none; }
-      .layout { display: block; }
-      #chat { height: auto; overflow: visible; border: 0; background: #fff; padding: 0; }
-      .msg { max-width: 100%; border: 1px solid #cbd5e1; color: #000; background: #fff; }
-    }
   </style>
 </head>
 <body>
-  <div class="layout">
+  <!-- Login / Register Gate -->
+  <section id="authGate" class="auth-wrap">
+    <form id="authForm" class="auth-card">
+      <h2>Gezehegn AI Sign In</h2>
+      <p>Sign in with your email and password to access chat, image generation, and exports.</p>
+      <div class="auth-tabs">
+        <button type="button" id="tabLogin" class="active">Login</button>
+        <button type="button" id="tabRegister">Register</button>
+      </div>
+      <input id="authEmail" type="email" required placeholder="you@example.com" autocomplete="email" />
+      <input id="authPassword" type="password" required minlength="8" placeholder="Password (min 8 chars)" autocomplete="current-password" />
+      <button type="submit" id="authSubmitBtn" class="auth-submit">Login</button>
+      <div id="authError" class="auth-err"></div>
+    </form>
+  </section>
+
+  <!-- Protected App -->
+  <div id="appLayout" class="layout hidden">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
         <div class="sidebar-title">History</div>
@@ -128,9 +151,39 @@
       <div class="header-row">
         <button id="toggleSidebarBtn" type="button">History</button>
         <h1>Gezehegn AI</h1>
+        <div class="user-bar">
+          <span id="userBadge"></span>
+          <button id="adminToggleBtn" class="tool hidden" type="button">Admin Controls</button>
+          <button id="logoutBtn" class="danger" type="button">Sign Out</button>
+        </div>
       </div>
-      <div class="sub">Text chat, tools menu, and image generation are live.</div>
-      <div class="banner" id="status">Ready. History is saved locally in your browser.</div>
+      <div class="sub">Authenticated workspace with role & quota controls.</div>
+      <div class="banner" id="status">Ready.</div>
+
+      <!-- Admin Control Panel -->
+      <section id="adminPanel" class="admin-panel hidden">
+        <div class="admin-head">
+          <strong>Users & Controls</strong>
+          <button id="refreshUsersBtn" class="tool" type="button">Refresh Users</button>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Active</th>
+                <th>Can Image</th>
+                <th>Chat/Day</th>
+                <th>Img/Day</th>
+                <th>Save</th>
+              </tr>
+            </thead>
+            <tbody id="adminUsersBody"></tbody>
+          </table>
+        </div>
+      </section>
 
       <div class="toolbar">
         <select id="modelSelect" class="model-select" title="Model">
@@ -186,16 +239,35 @@
     const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
     const DEFAULT_MODEL = "gemini-3.5-flash-lite";
     const IMAGE_MODEL = "Tongyi-MAI/Z-Image-Turbo";
+    const TOKEN_KEY = "gezehegn_auth_token";
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
-    const LEGACY_KEY = "gezehegn_ai_history_v1";
     const PERSONAL_KEY = "gezehegn_personal_mode";
+
+    let authMode = "login";
+    let currentUser = null;
+
+    const authGateEl = document.getElementById("authGate");
+    const appLayoutEl = document.getElementById("appLayout");
+    const authFormEl = document.getElementById("authForm");
+    const tabLoginBtn = document.getElementById("tabLogin");
+    const tabRegisterBtn = document.getElementById("tabRegister");
+    const authEmailEl = document.getElementById("authEmail");
+    const authPasswordEl = document.getElementById("authPassword");
+    const authSubmitBtn = document.getElementById("authSubmitBtn");
+    const authErrorEl = document.getElementById("authError");
+
+    const userBadgeEl = document.getElementById("userBadge");
+    const adminToggleBtn = document.getElementById("adminToggleBtn");
+    const adminPanelEl = document.getElementById("adminPanel");
+    const adminUsersBodyEl = document.getElementById("adminUsersBody");
+    const refreshUsersBtn = document.getElementById("refreshUsersBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
 
     const sidebarEl = document.getElementById("sidebar");
     const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
     const newChatBtn = document.getElementById("newChatBtn");
     const historySearchEl = document.getElementById("historySearch");
     const historyListEl = document.getElementById("historyList");
-
     const modelSelectEl = document.getElementById("modelSelect");
     const chatEl = document.getElementById("chat");
     const promptEl = document.getElementById("prompt");
@@ -203,7 +275,6 @@
     const sendBtn = document.getElementById("sendBtn");
     const clearBtn = document.getElementById("clearBtn");
     const statusEl = document.getElementById("status");
-
     const toolsBtn = document.getElementById("toolsBtn");
     const toolsMenu = document.getElementById("toolsMenu");
     const activeChipsEl = document.getElementById("activeChips");
@@ -214,6 +285,143 @@
 
     personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
 
+    function getToken() { return sessionStorage.getItem(TOKEN_KEY) || ""; }
+    function setToken(t) { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); }
+
+    function forceLogout(msg = "Session expired. Please sign in again.") {
+      setToken("");
+      currentUser = null;
+      adminPanelEl.classList.add("hidden");
+      adminToggleBtn.classList.add("hidden");
+      appLayoutEl.classList.add("hidden");
+      authGateEl.classList.remove("hidden");
+      authErrorEl.textContent = msg;
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = { ...(options.headers || {}) };
+      const token = getToken();
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      const res = await fetch(`${BACKEND_URL}${path}`, { ...options, headers });
+      if (res.status === 401) {
+        forceLogout("Unauthorized (401). Please sign in again.");
+      }
+      return res;
+    }
+
+    tabLoginBtn.addEventListener("click", () => {
+      authMode = "login";
+      tabLoginBtn.classList.add("active");
+      tabRegisterBtn.classList.remove("active");
+      authSubmitBtn.textContent = "Login";
+      authErrorEl.textContent = "";
+    });
+    tabRegisterBtn.addEventListener("click", () => {
+      authMode = "register";
+      tabRegisterBtn.classList.add("active");
+      tabLoginBtn.classList.remove("active");
+      authSubmitBtn.textContent = "Register";
+      authErrorEl.textContent = "";
+    });
+
+    authFormEl.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      authErrorEl.textContent = "";
+      authSubmitBtn.disabled = true;
+      try {
+        const endpoint = authMode === "register" ? "/auth/register" : "/auth/login";
+        const res = await fetch(`${BACKEND_URL}${endpoint}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: authEmailEl.value.trim(),
+            password: authPasswordEl.value
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `Auth failed (${res.status})`);
+        setToken(data.token);
+        await bootstrapSession();
+      } catch (err) {
+        authErrorEl.textContent = err.message;
+      } finally {
+        authSubmitBtn.disabled = false;
+      }
+    });
+
+    logoutBtn.addEventListener("click", () => forceLogout("Signed out."));
+
+    async function loadAdminUsers() {
+      const res = await apiFetch("/admin/users");
+      if (!res.ok) {
+        statusEl.textContent = `Could not load users (${res.status}).`;
+        return;
+      }
+      const data = await res.json();
+      adminUsersBodyEl.innerHTML = "";
+      for (const u of data.users || []) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${u.id}</td>
+          <td>${u.email}</td>
+          <td><select data-field="role"><option value="user" ${u.role === "user" ? "selected" : ""}>user</option><option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option></select></td>
+          <td><input type="checkbox" data-field="is_active" ${u.is_active ? "checked" : ""} /></td>
+          <td><input type="checkbox" data-field="can_image" ${u.can_image ? "checked" : ""} /></td>
+          <td><input type="number" min="0" data-field="daily_chat_limit" value="${u.daily_chat_limit}" /></td>
+          <td><input type="number" min="0" data-field="daily_image_limit" value="${u.daily_image_limit}" /></td>
+          <td><button type="button" class="tool">Save</button></td>
+        `;
+        tr.querySelector("button").addEventListener("click", async () => {
+          const payload = {
+            role: tr.querySelector('[data-field="role"]').value,
+            is_active: tr.querySelector('[data-field="is_active"]').checked,
+            can_image: tr.querySelector('[data-field="can_image"]').checked,
+            daily_chat_limit: Number(tr.querySelector('[data-field="daily_chat_limit"]').value),
+            daily_image_limit: Number(tr.querySelector('[data-field="daily_image_limit"]').value)
+          };
+          const patchRes = await apiFetch(`/admin/users/${u.id}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload)
+          });
+          statusEl.textContent = patchRes.ok
+            ? `Updated user ${u.email}.`
+            : `Update failed (${patchRes.status}).`;
+        });
+        adminUsersBodyEl.appendChild(tr);
+      }
+    }
+
+    adminToggleBtn.addEventListener("click", async () => {
+      adminPanelEl.classList.toggle("hidden");
+      if (!adminPanelEl.classList.contains("hidden")) {
+        await loadAdminUsers();
+      }
+    });
+    refreshUsersBtn.addEventListener("click", loadAdminUsers);
+
+    async function bootstrapSession() {
+      if (!getToken()) {
+        forceLogout("");
+        return;
+      }
+      const res = await apiFetch("/auth/me");
+      if (!res.ok) return;
+      currentUser = await res.json();
+      userBadgeEl.textContent = `${currentUser.email} (${currentUser.role})`;
+      if (currentUser.role === "admin") {
+        adminToggleBtn.classList.remove("hidden");
+      } else {
+        adminToggleBtn.classList.add("hidden");
+        adminPanelEl.classList.add("hidden");
+      }
+      authGateEl.classList.add("hidden");
+      appLayoutEl.classList.remove("hidden");
+      renderSidebar();
+      renderChat();
+    }
+
+    // Chat & History State
     const SKILLS = [
       { name: "Biostatistics Helper", instruction: "Explain statistical models step by step with LaTeX formulas and assumptions." },
       { name: "R / Stata Code", instruction: "Provide clean, runnable R or Stata code with brief comments explaining each line." },
@@ -222,312 +430,108 @@
     ];
 
     let state = loadState();
-    let lastRender = 0;
     let pendingAttachments = [];
     let pendingTextContext = [];
     let pendingSources = [];
     let activeSkill = null;
     let imageMode = false;
 
-    function getModel() {
-      return modelSelectEl.value || DEFAULT_MODEL;
-    }
-
     function createSession(messages = []) {
       const now = new Date().toISOString();
-      return {
-        id: "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
-        title: "New Chat",
-        createdAt: now,
-        updatedAt: now,
-        messages
-      };
+      return { id: "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7), title: "New Chat", createdAt: now, updatedAt: now, messages };
     }
-
     function loadState() {
       try {
-        const raw = localStorage.getItem(SESSIONS_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.sessions) && parsed.sessions.length) {
-            const activeId = parsed.sessions.some((s) => s.id === parsed.activeId)
-              ? parsed.activeId
-              : parsed.sessions[0].id;
-            return { sessions: parsed.sessions, activeId };
-          }
-        }
-        const legacyRaw = localStorage.getItem(LEGACY_KEY);
-        if (legacyRaw) {
-          const legacyMsgs = JSON.parse(legacyRaw);
-          if (Array.isArray(legacyMsgs) && legacyMsgs.length) {
-            const migrated = createSession(legacyMsgs);
-            migrated.title = deriveTitle(legacyMsgs);
-            return { sessions: [migrated], activeId: migrated.id };
-          }
-        }
+        const parsed = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "null");
+        if (parsed && Array.isArray(parsed.sessions) && parsed.sessions.length) return parsed;
       } catch {}
-      const initial = createSession();
-      return { sessions: [initial], activeId: initial.id };
+      const s = createSession();
+      return { sessions: [s], activeId: s.id };
     }
-
     function saveState() {
-      try {
-        localStorage.setItem(SESSIONS_KEY, JSON.stringify(state));
-      } catch {
-        statusEl.textContent = "Warning: Browser storage is full; image stays visible in this session.";
-      }
+      try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(state)); } catch {}
     }
-
     function getActiveSession() {
       return state.sessions.find((s) => s.id === state.activeId) || state.sessions[0];
     }
-
     function deriveTitle(messages) {
-      const firstUser = messages.find((m) => m.role === "user" && m.text.trim());
-      if (!firstUser) return "New Chat";
-      const clean = firstUser.text.trim().replace(/\s+/g, " ");
-      return clean.length > 36 ? clean.slice(0, 36) + "..." : clean;
-    }
-
-    function renderStreamingBubble(botEntry, force = false) {
-      const now = performance.now();
-      if (!force && now - lastRender < 150) return;
-      lastRender = now;
-      const session = getActiveSession();
-      session.updatedAt = new Date().toISOString();
-      session.title = deriveTitle(session.messages);
-      saveState();
-      renderSidebar();
-      renderChat();
-    }
-
-    function isSafeImageSrc(src) {
-      return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(src) ||
-        /^https?:\/\//i.test(src);
-    }
-
-    function normalizeMathAndMarkdown(rawText) {
-      let text = String(rawText || "");
-      text = text
-        .replace(/\\\\([a-zA-Z]+)/g, "\\$1")
-        .replace(/(^|[\s$])ge(?=\s|[\d.]+|$)/g, "$1\\ge ")
-        .replace(/(^|[\s$])le(?=\s|[\d.]+|$)/g, "$1\\le ");
-
-      const mathBlocks = [];
-      const stash = (match) => {
-        const idx = mathBlocks.length;
-        mathBlocks.push(match);
-        return `@@MATH_${idx}@@`;
-      };
-
-      text = text.replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/g, stash);
-      text = text.replace(/(?<!\$)\$(?!\$)([^\n$]+?)\$(?!\$)/g, stash);
-
-      const html = window.marked
-        ? window.marked.parse(text, { gfm: true, breaks: true })
-        : text.replace(/\n/g, "<br>");
-
-      const safeHtml = window.DOMPurify
-        ? window.DOMPurify.sanitize(html, {
-            ADD_TAGS: ["img", "table", "thead", "tbody", "tr", "th", "td"],
-            ADD_ATTR: ["src", "alt", "class"],
-            ALLOW_DATA_ATTR: false
-          })
-        : html;
-
-      return safeHtml.replace(/@@MATH_(\d+)@@/g, (_, i) => mathBlocks[Number(i)]);
-    }
-
-    function renderAssistantContent(containerEl, item) {
-      if (item.imageDataUrl && isSafeImageSrc(item.imageDataUrl)) {
-        const img = document.createElement("img");
-        img.className = "gen-img";
-        img.src = item.imageDataUrl;
-        img.alt = item.text || "Generated image";
-        containerEl.appendChild(img);
-        if (item.text) {
-          const cap = document.createElement("div");
-          cap.className = "meta";
-          cap.style.marginTop = "6px";
-          cap.textContent = item.text;
-          containerEl.appendChild(cap);
-        }
-        return;
-      }
-
-      containerEl.innerHTML = normalizeMathAndMarkdown(item.text);
-      if (window.renderMathInElement) {
-        window.renderMathInElement(containerEl, {
-          delimiters: [
-            { left: "$$", right: "$$", display: true },
-            { left: "\\[", right: "\\]", display: true },
-            { left: "$", right: "$", display: false },
-            { left: "\\(", right: "\\)", display: false }
-          ],
-          throwOnError: false
-        });
-      }
-    }
-
-    async function downloadReplyDocx({ prompt, reply, timestamp, model }, btnEl) {
-      const originalLabel = btnEl.textContent;
-      btnEl.disabled = true;
-      btnEl.textContent = "Saving DOCX...";
-      try {
-        const res = await fetch(`${BACKEND_URL}/export/docx`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, reply, timestamp, model })
-        });
-        if (!res.ok) throw new Error(`Export failed (${res.status}): ${await res.text()}`);
-        const disposition = res.headers.get("Content-Disposition") || "";
-        const match = disposition.match(/filename="?([^";]+)"?/i);
-        const filename = match ? match[1] : "gezehegn-ai-response.docx";
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      } catch (err) {
-        statusEl.textContent = err.message || "Could not export DOCX.";
-      } finally {
-        btnEl.disabled = false;
-        btnEl.textContent = originalLabel;
-      }
+      const u = messages.find((m) => m.role === "user" && m.text.trim());
+      if (!u) return "New Chat";
+      const t = u.text.trim().replace(/\s+/g, " ");
+      return t.length > 36 ? t.slice(0, 36) + "..." : t;
     }
 
     function renderSidebar() {
       const q = historySearchEl.value.trim().toLowerCase();
-      const sorted = [...state.sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      const filtered = q
-        ? sorted.filter((s) =>
-            s.title.toLowerCase().includes(q) ||
-            s.messages.some((m) => m.text.toLowerCase().includes(q))
-          )
-        : sorted;
-
+      const list = [...state.sessions]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .filter((s) => !q || s.title.toLowerCase().includes(q) || s.messages.some((m) => m.text.toLowerCase().includes(q)));
       historyListEl.innerHTML = "";
-      for (const s of filtered) {
-        const item = document.createElement("div");
-        item.className = `hist-item ${s.id === state.activeId ? "active" : ""}`;
-
-        const main = document.createElement("div");
-        main.className = "hist-main";
-        const title = document.createElement("div");
-        title.className = "hist-title";
-        title.textContent = s.title || "New Chat";
-        const date = document.createElement("div");
-        date.className = "hist-date";
-        date.textContent = `${s.messages.length} msgs • ${new Date(s.updatedAt).toLocaleString()}`;
-        main.appendChild(title);
-        main.appendChild(date);
-
-        main.addEventListener("click", () => {
-          state.activeId = s.id;
-          saveState();
-          renderSidebar();
-          renderChat();
-          sidebarEl.classList.add("collapsed");
-        });
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "hist-del";
-        delBtn.title = "Delete chat";
-        delBtn.textContent = "✕";
-        delBtn.addEventListener("click", (e) => {
+      for (const s of list) {
+        const div = document.createElement("div");
+        div.className = `hist-item ${s.id === state.activeId ? "active" : ""}`;
+        div.innerHTML = `<div class="hist-main"><div class="hist-title">${s.title}</div><div class="hist-date">${s.messages.length} msgs</div></div><button class="hist-del" type="button">✕</button>`;
+        div.querySelector(".hist-main").addEventListener("click", () => { state.activeId = s.id; saveState(); renderSidebar(); renderChat(); });
+        div.querySelector(".hist-del").addEventListener("click", (e) => {
           e.stopPropagation();
           state.sessions = state.sessions.filter((x) => x.id !== s.id);
-          if (!state.sessions.length) {
-            const fresh = createSession();
-            state.sessions = [fresh];
-            state.activeId = fresh.id;
-          } else if (state.activeId === s.id) {
-            state.activeId = state.sessions[0].id;
-          }
-          saveState();
-          renderSidebar();
-          renderChat();
+          if (!state.sessions.length) { const f = createSession(); state.sessions = [f]; state.activeId = f.id; }
+          else if (state.activeId === s.id) state.activeId = state.sessions[0].id;
+          saveState(); renderSidebar(); renderChat();
         });
+        historyListEl.appendChild(div);
+      }
+    }
 
-        item.appendChild(main);
-        item.appendChild(delBtn);
-        historyListEl.appendChild(item);
+    function renderAssistantContent(el, item) {
+      if (item.imageDataUrl) {
+        const img = document.createElement("img");
+        img.className = "gen-img";
+        img.src = item.imageDataUrl;
+        el.appendChild(img);
+        return;
+      }
+      const html = window.marked ? window.marked.parse(item.text || "", { gfm: true, breaks: true }) : (item.text || "");
+      el.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, { ADD_TAGS: ["img"], ADD_ATTR: ["src", "alt", "class"] }) : html;
+      if (window.renderMathInElement) {
+        window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }], throwOnError: false });
       }
     }
 
     function renderChat() {
-      const session = getActiveSession();
-      const history = session.messages;
+      const s = getActiveSession();
       const q = searchEl.value.trim().toLowerCase();
-      const entries = history.map((m, idx) => ({ ...m, _idx: idx }));
-      const filtered = q ? entries.filter((m) => m.text.toLowerCase().includes(q)) : entries;
-
+      const entries = s.messages.map((m, idx) => ({ ...m, _idx: idx })).filter((m) => !q || m.text.toLowerCase().includes(q));
       chatEl.innerHTML = "";
-      for (const item of filtered) {
+      for (const item of entries) {
         const div = document.createElement("div");
         div.className = `msg ${item.role === "user" ? "user" : "bot"}`;
-
-        const meta = document.createElement("div");
-        meta.className = "meta";
-        meta.textContent = `${item.role === "user" ? "You" : "Gezehegn AI"} • ${item.timestamp}`;
-        div.appendChild(meta);
-
-        const body = document.createElement("div");
-        body.className = "body";
+        div.innerHTML = `<div class="meta">${item.role === "user" ? "You" : "Gezehegn AI"} • ${item.timestamp}</div><div class="body"></div>`;
+        const body = div.querySelector(".body");
         if (item.role === "user") body.textContent = item.text;
         else renderAssistantContent(body, item);
-        div.appendChild(body);
 
         if (item.role === "bot" && item.text && !item.imageDataUrl) {
-          const prevUser = history.slice(0, item._idx).reverse().find((m) => m.role === "user");
+          const prevUser = s.messages.slice(0, item._idx).reverse().find((m) => m.role === "user");
           const actions = document.createElement("div");
           actions.className = "msg-actions";
-
-          const copyBtn = document.createElement("button");
-          copyBtn.type = "button";
-          copyBtn.className = "action-btn";
-          copyBtn.textContent = "Copy";
-          copyBtn.addEventListener("click", async () => {
-            try {
-              await navigator.clipboard.writeText(item.text);
-              copyBtn.textContent = "Copied";
-              setTimeout(() => { copyBtn.textContent = "Copy"; }, 1200);
-            } catch {
-              statusEl.textContent = "Could not copy to clipboard.";
-            }
-          });
-
           const docxBtn = document.createElement("button");
           docxBtn.type = "button";
           docxBtn.className = "action-btn";
           docxBtn.textContent = "Save DOCX";
-          docxBtn.addEventListener("click", () => {
-            downloadReplyDocx(
-              { prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: item.model || getModel() },
-              docxBtn
-            );
-          });
-
-          actions.appendChild(copyBtn);
-          actions.appendChild(docxBtn);
-
-          if (prevUser) {
-            const regenBtn = document.createElement("button");
-            regenBtn.type = "button";
-            regenBtn.className = "action-btn";
-            regenBtn.textContent = "Regenerate";
-            regenBtn.addEventListener("click", () => {
-              promptEl.value = prevUser.text;
-              sendChat();
+          docxBtn.addEventListener("click", async () => {
+            const res = await apiFetch("/export/docx", {
+              method: "POST",
+              body: JSON.stringify({ prompt: prevUser ? prevUser.text : "", reply: item.text, timestamp: item.timestamp, model: modelSelectEl.value })
             });
-            actions.appendChild(regenBtn);
-          }
-
+            if (!res.ok) { statusEl.textContent = `DOCX failed (${res.status}).`; return; }
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url; a.download = "gezehegn-ai-response.docx"; a.click();
+            URL.revokeObjectURL(url);
+          });
+          actions.appendChild(docxBtn);
           div.appendChild(actions);
         }
         chatEl.appendChild(div);
@@ -536,388 +540,143 @@
     }
 
     function addMessage(role, text, extra = {}) {
-      const session = getActiveSession();
+      const s = getActiveSession();
       const entry = { role, text, timestamp: new Date().toISOString(), ...extra };
-      session.messages.push(entry);
-      session.updatedAt = entry.timestamp;
-      session.title = deriveTitle(session.messages);
-      saveState();
-      renderSidebar();
-      renderChat();
+      s.messages.push(entry);
+      s.updatedAt = entry.timestamp;
+      s.title = deriveTitle(s.messages);
+      saveState(); renderSidebar(); renderChat();
       return entry;
-    }
-
-    function buildPromptWithContext(newPrompt) {
-      const recent = getActiveSession().messages.slice(-4);
-      if (!recent.length) return newPrompt;
-      const transcript = recent.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.text}`).join("\n");
-      return `${transcript}\nUser: ${newPrompt}`;
     }
 
     function renderChips() {
       activeChipsEl.innerHTML = "";
-      if (imageMode) addChip(`Mode: Image (${IMAGE_MODEL})`, () => { imageMode = false; renderChips(); });
-      if (activeSkill) addChip(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
-      pendingSources.forEach((src, idx) =>
-        addChip(`Source: ${src}`, () => { pendingSources.splice(idx, 1); renderChips(); })
-      );
-      pendingAttachments.forEach((att, idx) =>
-        addChip(att.name, () => { pendingAttachments.splice(idx, 1); renderChips(); })
-      );
-      pendingTextContext.forEach((f, idx) =>
-        addChip(f.name, () => { pendingTextContext.splice(idx, 1); renderChips(); })
-      );
+      const add = (label, fn) => {
+        const c = document.createElement("span"); c.className = "chip"; c.textContent = label + " ";
+        const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.onclick = fn;
+        c.appendChild(x); activeChipsEl.appendChild(c);
+      };
+      if (imageMode) add("Mode: Create image", () => { imageMode = false; renderChips(); });
+      if (activeSkill) add(`Skill: ${activeSkill.name}`, () => { activeSkill = null; renderChips(); });
+      pendingSources.forEach((src, i) => add(`Source: ${src}`, () => { pendingSources.splice(i, 1); renderChips(); }));
+      pendingAttachments.forEach((a, i) => add(a.name, () => { pendingAttachments.splice(i, 1); renderChips(); }));
+      pendingTextContext.forEach((f, i) => add(f.name, () => { pendingTextContext.splice(i, 1); renderChips(); }));
     }
 
-    function addChip(label, onRemove) {
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      chip.textContent = label + " ";
-      const x = document.createElement("button");
-      x.type = "button";
-      x.textContent = "✕";
-      x.addEventListener("click", onRemove);
-      chip.appendChild(x);
-      activeChipsEl.appendChild(chip);
-    }
-
-    SKILLS.forEach((skill) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "menu-item";
-      btn.textContent = skill.name;
-      btn.addEventListener("click", () => {
-        activeSkill = skill;
-        toolsMenu.classList.add("hidden");
-        renderChips();
-        statusEl.textContent = `Skill enabled: ${skill.name}`;
-      });
-      skillsSubmenu.appendChild(btn);
+    SKILLS.forEach((sk) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "menu-item"; b.textContent = sk.name;
+      b.onclick = () => { activeSkill = sk; toolsMenu.classList.add("hidden"); renderChips(); };
+      skillsSubmenu.appendChild(b);
     });
-
-    toolsBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      toolsMenu.classList.toggle("hidden");
-    });
-    document.addEventListener("click", (e) => {
-      if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) {
-        toolsMenu.classList.add("hidden");
-      }
-    });
-
+    toolsBtn.addEventListener("click", (e) => { e.stopPropagation(); toolsMenu.classList.toggle("hidden"); });
+    document.addEventListener("click", (e) => { if (!toolsMenu.contains(e.target) && e.target !== toolsBtn) toolsMenu.classList.add("hidden"); });
+    document.getElementById("menuSkillsBtn").addEventListener("click", (e) => { e.stopPropagation(); skillsSubmenu.classList.toggle("hidden"); });
+    document.getElementById("menuImageBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); imageMode = true; renderChips(); promptEl.focus(); });
+    document.getElementById("menuSourceBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); const s = prompt("Source URL/citation:"); if (s && s.trim()) { pendingSources.push(s.trim()); renderChips(); } });
+    document.getElementById("menuUploadBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); fileInput.click(); });
+    document.getElementById("menuNewChatBtn").addEventListener("click", () => { toolsMenu.classList.add("hidden"); newChatBtn.click(); });
     document.getElementById("menuScreenBtn").addEventListener("click", async () => {
       toolsMenu.classList.add("hidden");
       try {
         const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-        const video = document.createElement("video");
-        video.srcObject = stream;
-        await video.play();
-        const canvas = document.createElement("canvas");
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext("2d").drawImage(video, 0, 0);
-        stream.getTracks().forEach((t) => t.stop());
-
-        const dataUrl = canvas.toDataURL("image/png");
-        pendingAttachments.push({
-          name: "screenshot.png",
-          mime_type: "image/png",
-          data_base64: dataUrl.split(",")[1]
-        });
+        const video = document.createElement("video"); video.srcObject = stream; await video.play();
+        const canvas = document.createElement("canvas"); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+        canvas.getContext("2d").drawImage(video, 0, 0); stream.getTracks().forEach((t) => t.stop());
+        pendingAttachments.push({ name: "screenshot.png", mime_type: "image/png", data_base64: canvas.toDataURL("image/png").split(",")[1] });
         renderChips();
-        statusEl.textContent = "Screenshot attached. Type your question and press Send.";
-      } catch (err) {
-        statusEl.textContent = `Screen capture canceled: ${err.message}`;
-      }
-    });
-
-    document.getElementById("menuUploadBtn").addEventListener("click", () => {
-      toolsMenu.classList.add("hidden");
-      fileInput.click();
+      } catch {}
     });
     fileInput.addEventListener("change", async () => {
-      for (const file of fileInput.files) {
-        if (file.type.startsWith("image/") || file.type === "application/pdf") {
-          const dataUrl = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(file);
-          });
-          pendingAttachments.push({
-            name: file.name,
-            mime_type: file.type,
-            data_base64: String(dataUrl).split(",")[1]
-          });
+      for (const f of fileInput.files) {
+        if (f.type.startsWith("image/") || f.type === "application/pdf") {
+          const dataUrl = await new Promise((r) => { const rd = new FileReader(); rd.onload = () => r(rd.result); rd.readAsDataURL(f); });
+          pendingAttachments.push({ name: f.name, mime_type: f.type, data_base64: String(dataUrl).split(",")[1] });
         } else {
-          const text = await file.text();
-          pendingTextContext.push({ name: file.name, text });
+          pendingTextContext.push({ name: f.name, text: await f.text() });
         }
       }
-      fileInput.value = "";
-      renderChips();
-      statusEl.textContent = "File(s) attached.";
+      fileInput.value = ""; renderChips();
     });
-
-    document.getElementById("menuSourceBtn").addEventListener("click", () => {
-      toolsMenu.classList.add("hidden");
-      const src = window.prompt("Enter a source reference or URL:");
-      if (src && src.trim()) {
-        pendingSources.push(src.trim());
-        renderChips();
-        statusEl.textContent = "Source added.";
-      }
-    });
-
-    document.getElementById("menuImageBtn").addEventListener("click", () => {
-      toolsMenu.classList.add("hidden");
-      imageMode = true;
-      renderChips();
-      promptEl.focus();
-      statusEl.textContent = `Image mode active (${IMAGE_MODEL}). Describe the image and press Send.`;
-    });
-
-    personalToggle.addEventListener("change", () => {
-      localStorage.setItem(PERSONAL_KEY, personalToggle.checked ? "1" : "0");
-      statusEl.textContent = personalToggle.checked
-        ? "Personal Intelligence enabled."
-        : "Personal Intelligence disabled.";
-    });
-
-    menuSkillsBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      skillsSubmenu.classList.toggle("hidden");
-    });
-
-    document.getElementById("menuNewChatBtn").addEventListener("click", () => {
-      toolsMenu.classList.add("hidden");
-      newChatBtn.click();
-    });
-
-    async function tryStreamChat(bodyPayload, botEntry) {
-      const res = await fetch(`${BACKEND_URL}/chat/stream`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyPayload)
-      });
-      if (!res.ok || !res.body) return false;
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      let gotAny = false;
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split("\n\n");
-        buffer = parts.pop() || "";
-
-        for (const p of parts) {
-          const line = p.split("\n").find((l) => l.startsWith("data: "));
-          if (!line) continue;
-          const payload = line.slice(6).trim();
-          if (payload === "[DONE]") {
-            renderStreamingBubble(botEntry, true);
-            return gotAny;
-          }
-          const parsed = JSON.parse(payload);
-          if (parsed.error) return false;
-          if (parsed.delta) {
-            botEntry.text += parsed.delta;
-            gotAny = true;
-            renderStreamingBubble(botEntry);
-          }
-        }
-      }
-      renderStreamingBubble(botEntry, true);
-      return gotAny;
-    }
 
     async function sendChat() {
-      const prompt = promptEl.value.trim();
-      if (!prompt) return;
+      const text = promptEl.value.trim();
+      if (!text) return;
+      if (imageMode) { imageMode = false; renderChips(); return generateImage(text); }
 
-      if (imageMode) {
-        imageMode = false;
-        renderChips();
-        return generateImage(prompt);
-      }
-
-      const selectedModel = getModel();
-      const extraText = pendingTextContext
-        .map((f) => `\n[Attached file: ${f.name}]\n${f.text}`)
-        .join("\n");
-
-      const contextualPrompt = buildPromptWithContext(prompt) + extraText;
-      const bodyPayload = {
-        prompt: contextualPrompt,
-        model: selectedModel,
+      const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
+      const payload = {
+        prompt: text + extra,
+        model: modelSelectEl.value || DEFAULT_MODEL,
         personal_mode: personalToggle.checked,
         skill_instruction: activeSkill ? activeSkill.instruction : null,
         attachments: pendingAttachments,
         sources: pendingSources
       };
-
-      const displayLabel = pendingAttachments.length || pendingTextContext.length
-        ? `${prompt} [${[...pendingAttachments.map((a) => a.name), ...pendingTextContext.map((f) => f.name)].join(", ")}]`
-        : prompt;
-
-      addMessage("user", displayLabel);
-      const botEntry = addMessage("bot", "", { model: selectedModel });
-      promptEl.value = "";
-      pendingAttachments = [];
-      pendingTextContext = [];
-      pendingSources = [];
-      renderChips();
+      addMessage("user", text);
+      const bot = addMessage("bot", "");
+      promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; renderChips();
       sendBtn.disabled = true;
 
-      const started = performance.now();
-      const timer = setInterval(() => {
-        const sec = ((performance.now() - started) / 1000).toFixed(1);
-        statusEl.textContent = `Thinking... (${sec}s)`;
-      }, 100);
-
       try {
-        const streamed = await tryStreamChat(bodyPayload, botEntry);
-        if (!streamed) {
-          const res = await fetch(`${BACKEND_URL}/chat`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(bodyPayload)
-          });
-          const data = await res.json().catch(() => ({}));
-          botEntry.text = res.ok ? (data.reply || "(Empty reply)") : `Error ${res.status}: ${data.detail || "Request failed"}`;
-          renderStreamingBubble(botEntry, true);
+        const res = await apiFetch("/chat/stream", { method: "POST", body: JSON.stringify(payload) });
+        if (res.ok && res.body) {
+          const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+          while (true) {
+            const { value, done } = await reader.read(); if (done) break;
+            buf += dec.decode(value, { stream: true });
+            const parts = buf.split("\n\n"); buf = parts.pop() || "";
+            for (const p of parts) {
+              const line = p.split("\n").find((l) => l.startsWith("data: "));
+              if (!line) continue;
+              const raw = line.slice(6).trim();
+              if (raw === "[DONE]") { saveState(); renderChat(); return; }
+              const obj = JSON.parse(raw);
+              if (obj.delta) { bot.text += obj.delta; saveState(); renderChat(); }
+            }
+          }
         }
-        const totalSec = ((performance.now() - started) / 1000).toFixed(1);
-        statusEl.textContent = `Ready. Last reply: ${totalSec}s`;
+        const fallback = await apiFetch("/chat", { method: "POST", body: JSON.stringify(payload) });
+        const d = await fallback.json().catch(() => ({}));
+        bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${d.detail || "Request failed"}`;
+        saveState(); renderChat();
       } catch (err) {
-        botEntry.text = `Network error: ${err.message}`;
-        renderStreamingBubble(botEntry, true);
-        statusEl.textContent = "Connection failed.";
+        bot.text = `Network error: ${err.message}`; saveState(); renderChat();
       } finally {
-        clearInterval(timer);
-        sendBtn.disabled = false;
-        promptEl.focus();
+        sendBtn.disabled = false; promptEl.focus();
       }
     }
 
-    async function generateImage(existingPrompt = "") {
-      const prompt = (existingPrompt || promptEl.value).trim();
-      if (!prompt) {
-        statusEl.textContent = "Type an image description first.";
-        promptEl.focus();
-        return;
-      }
-
-      addMessage("user", `[Image] ${prompt}`);
-      promptEl.value = "";
-      sendBtn.disabled = true;
-
-      const started = performance.now();
-      const timer = setInterval(() => {
-        const sec = ((performance.now() - started) / 1000).toFixed(1);
-        statusEl.textContent = `Generating image... (${sec}s)`;
-      }, 200);
-
+    async function generateImage(promptText) {
+      addMessage("user", `[Image] ${promptText}`);
+      promptEl.value = ""; sendBtn.disabled = true;
       try {
-        const res = await fetch(`${BACKEND_URL}/image`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt, model: IMAGE_MODEL })
-        });
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok) {
-          addMessage("bot", `Error ${res.status}: ${data.detail || "Image generation failed."}`);
-          statusEl.textContent = `Image error (${res.status}).`;
-          return;
-        }
-
-        const dataUrl = data.image_data_url ||
-          (data.image_base64 ? `data:${data.mime_type || "image/png"};base64,${data.image_base64}` : "");
-
-        if (!dataUrl) {
-          addMessage("bot", "Image endpoint returned no image payload.");
-          statusEl.textContent = "No image returned.";
-          return;
-        }
-
-        addMessage("bot", `Generated with ${data.model || IMAGE_MODEL}`, { imageDataUrl: dataUrl });
-        const totalSec = ((performance.now() - started) / 1000).toFixed(1);
-        statusEl.textContent = `Image ready in ${totalSec}s.`;
-      } catch (err) {
-        addMessage("bot", `Network error: ${err.message}`);
-        statusEl.textContent = "Image request failed.";
+        const res = await apiFetch("/image", { method: "POST", body: JSON.stringify({ prompt: promptText, model: IMAGE_MODEL }) });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) { addMessage("bot", `Error ${res.status}: ${d.detail || "Image failed"}`); return; }
+        const url = d.image_data_url || (d.image_base64 ? `data:${d.mime_type || "image/png"};base64,${d.image_base64}` : "");
+        addMessage("bot", `Generated with ${d.model || IMAGE_MODEL}`, { imageDataUrl: url });
       } finally {
-        clearInterval(timer);
-        sendBtn.disabled = false;
-        promptEl.focus();
+        sendBtn.disabled = false; promptEl.focus();
       }
     }
 
-    function downloadFile(filename, content, mimeType) {
-      const blob = new Blob([content], { type: mimeType });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    function csvEscape(v) { return `"${String(v ?? "").replace(/"/g, '""')}"`; }
-
-    newChatBtn.addEventListener("click", () => {
-      const fresh = createSession();
-      state.sessions.unshift(fresh);
-      state.activeId = fresh.id;
-      saveState();
-      renderSidebar();
-      renderChat();
-      statusEl.textContent = "Started a new chat.";
-    });
-
-    toggleSidebarBtn.addEventListener("click", () => {
-      sidebarEl.classList.toggle("collapsed");
-    });
-
+    newChatBtn.addEventListener("click", () => { const f = createSession(); state.sessions.unshift(f); state.activeId = f.id; saveState(); renderSidebar(); renderChat(); });
+    toggleSidebarBtn.addEventListener("click", () => sidebarEl.classList.toggle("collapsed"));
     historySearchEl.addEventListener("input", renderSidebar);
-    clearBtn.addEventListener("click", () => {
-      const session = getActiveSession();
-      session.messages = [];
-      session.title = "New Chat";
-      session.updatedAt = new Date().toISOString();
-      saveState();
-      renderSidebar();
-      renderChat();
-      statusEl.textContent = "Current chat cleared.";
-    });
     searchEl.addEventListener("input", renderChat);
-
-    document.getElementById("expTxt").addEventListener("click", () => {
-      const h = getActiveSession().messages;
-      downloadFile("gezehegn-ai.txt", h.map((m) => `[${m.timestamp}] ${m.role}: ${m.text}`).join("\n\n"), "text/plain;charset=utf-8");
-    });
-    document.getElementById("expMd").addEventListener("click", () => {
-      const h = getActiveSession().messages;
-      downloadFile("gezehegn-ai.md", h.map((m) => `### ${m.role} (${m.timestamp})\n\n${m.text}`).join("\n\n"), "text/markdown;charset=utf-8");
-    });
-    document.getElementById("expJson").addEventListener("click", () => {
-      downloadFile("gezehegn-ai.json", JSON.stringify(getActiveSession().messages, null, 2), "application/json");
-    });
-    document.getElementById("expCsv").addEventListener("click", () => {
-      const h = getActiveSession().messages;
-      downloadFile("gezehegn-ai.csv", ["timestamp,role,text", ...h.map((m) => `${csvEscape(m.timestamp)},${csvEscape(m.role)},${csvEscape(m.text)}`)].join("\n"), "text/csv;charset=utf-8");
-    });
-    document.getElementById("expPdf").addEventListener("click", () => window.print());
-
+    clearBtn.addEventListener("click", () => { const s = getActiveSession(); s.messages = []; s.title = "New Chat"; saveState(); renderSidebar(); renderChat(); });
     sendBtn.addEventListener("click", sendChat);
     promptEl.addEventListener("keydown", (e) => { if (e.key === "Enter") sendChat(); });
 
-    renderSidebar();
-    renderChat();
+    const dl = (name, content, type) => { const b = new Blob([content], { type }); const u = URL.createObjectURL(b); const a = document.createElement("a"); a.href = u; a.download = name; a.click(); URL.revokeObjectURL(u); };
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    document.getElementById("expTxt").onclick = () => dl("gezehegn-ai.txt", getActiveSession().messages.map((m) => `[${m.timestamp}] ${m.role}: ${m.text}`).join("\n\n"), "text/plain");
+    document.getElementById("expMd").onclick = () => dl("gezehegn-ai.md", getActiveSession().messages.map((m) => `### ${m.role}\n\n${m.text}`).join("\n\n"), "text/markdown");
+    document.getElementById("expJson").onclick = () => dl("gezehegn-ai.json", JSON.stringify(getActiveSession().messages, null, 2), "application/json");
+    document.getElementById("expCsv").onclick = () => dl("gezehegn-ai.csv", ["timestamp,role,text", ...getActiveSession().messages.map((m) => `${esc(m.timestamp)},${esc(m.role)},${esc(m.text)}`)].join("\n"), "text/csv");
+    document.getElementById("expPdf").onclick = () => window.print();
+
+    bootstrapSession();
   </script>
 </body>
 </html>
