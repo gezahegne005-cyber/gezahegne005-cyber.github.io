@@ -134,8 +134,19 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 .citations a { color: #1d4ed8; text-decoration: none; background: #eff6ff; border: 1px solid #bfdbfe; padding: 2px 8px; border-radius: 999px; }
 .citations a:hover { text-decoration: underline; }
 
-/* Message Actions + Overflow Menu */
+/* Message Actions + Hover-Only Overflow Menu */
 .msg-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.msg.bot .msg-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.msg.bot:hover .msg-actions,
+.msg.bot:focus-within .msg-actions,
+.msg.bot .msg-actions:has(.msg-more-menu:not(.hidden)) {
+  opacity: 1;
+  pointer-events: auto;
+}
 .icon-action { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #e2e8f0; background: #ffffff; color: #475569; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .icon-action:hover { background: #f1f5f9; color: #0f172a; }
 .icon-action.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
