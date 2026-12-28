@@ -1,12 +1,13 @@
 export const BACKEND_URL = "https://gezahegn-ai-backend.onrender.com";
+export const API_BASE = BACKEND_URL;
 export const VOICE_PROXY_URL = "";
 export const ENGINE_PROFILE = "gezehegn-ai-mode";
 
-export const TOKEN_KEY = "gezehegn_auth_token";
+export const TOKEN_KEY = "gezahegn_auth_token";
 export const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
-export const PERSONAL_KEY = "gezehegn_personal_mode";
-export const WEB_SEARCH_KEY = "gezehegn_web_search";
-export const ROLE_KEY = "gezehegn_ai_role";
+export const PERSONAL_KEY = "gezahegn_personal_mode";
+export const WEB_SEARCH_KEY = "gezahegn_web_search";
+export const ROLE_KEY = "gezahegn_ai_role";
 
 export const BINARY_UPLOAD_EXTS = new Set([
   ".doc",
