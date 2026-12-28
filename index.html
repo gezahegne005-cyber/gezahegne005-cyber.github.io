@@ -260,6 +260,7 @@
           <button id="micBtn" class="icon-btn" type="button" title="Voice input">🎤</button>
           <select id="aiMode" class="role-select" title="Assistant role">
             <option value="general">General</option>
+            <option value="student">Student (KG–University)</option>
             <option value="friend">Friend</option>
             <option value="psychology">Psychology</option>
             <option value="analyst">Data Analyst</option>
@@ -477,6 +478,7 @@
     }
 
     const SKILLS = [
+      { name: "Textbook & Edition Guide", instruction: "Explain topics for the student's level (KG to University), clarify differences between older and newer textbook editions, and provide step-by-step worked examples and practice questions." },
       { name: "Biostatistics Helper", instruction: "Explain statistical models step by step with LaTeX formulas and assumptions." },
       { name: "R / Stata Code", instruction: "Provide clean, runnable R or Stata code with brief comments explaining each line." },
       { name: "Summarize Text", instruction: "Summarize the provided content into clear, concise bullet points." },
