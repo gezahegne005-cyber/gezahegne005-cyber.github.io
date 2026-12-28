@@ -14,7 +14,8 @@ const BASE_URL = (
   "https://gezahegn-ai-backend.onrender.com"
 ).replace(/\/+$/, "");
 
-const MAX_BYTES = 2 * 1024 * 1024;
+const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /files/upload
+const MAX_FILES_PER_CHAT = 50;
 const $ = (id) => document.getElementById(id);
 
 const formatError = (err) => {
@@ -24,7 +25,13 @@ const formatError = (err) => {
   const c = err.detail ?? err.error ?? err.message ?? err;
   if (typeof c === "string" && c !== "[object Object]") return c;
   if (Array.isArray(c)) {
-    return c.map((i) => (typeof i === "string" ? i : `${i?.loc?.join(".") ? i.loc.join(".") + ": " : ""}${i?.msg || i?.message || formatError(i)}`)).join("; ");
+    return c
+      .map((i) =>
+        typeof i === "string"
+          ? i
+          : `${i?.loc?.join(".") ? i.loc.join(".") + ": " : ""}${i?.msg || i?.message || formatError(i)}`
+      )
+      .join("; ");
   }
   try {
     const s = JSON.stringify(c);
@@ -35,7 +42,50 @@ const formatError = (err) => {
 };
 
 const escapeHtml = (s) =>
-  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const normalizeMarkdown = (text) =>
+  String(text || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\s+---\s+/g, "\n\n---\n\n")
+    .replace(/\s+(#{1,6}\s+)/g, "\n\n$1")
+    .replace(/\s+(\*\s+)/g, "\n$1");
+
+function renderMessageBody(container, message) {
+  const raw = message.content || "";
+  if (message.role === "user") {
+    container.textContent = raw;
+    return;
+  }
+
+  const normalized = normalizeMarkdown(raw);
+  if (window.marked && window.DOMPurify) {
+    const html = window.marked.parse(normalized, { breaks: true, gfm: true });
+    container.innerHTML = window.DOMPurify.sanitize(html);
+  } else {
+    container.textContent = normalized;
+  }
+
+  if (window.renderMathInElement) {
+    try {
+      window.renderMathInElement(container, {
+        delimiters: [
+          { left: "$$", right: "$$", display: true },
+          { left: "$", right: "$", display: false },
+          { left: "\\[", right: "\\]", display: true },
+          { left: "\\(", right: "\\)", display: false },
+        ],
+        throwOnError: false,
+      });
+    } catch {
+      // Keep rendered Markdown if KaTeX encounters malformed syntax
+    }
+  }
+}
 
 const dom = {
   authGate: $("authGate"), authForm: $("authForm"),
@@ -59,7 +109,7 @@ const dom = {
   attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"), fileInput: $("fileInput"),
   chips: $("activeChips") || $("chips"),
   toolsBtn: $("toolsBtn"), toolsMenu: $("toolsMenu"), menuUploadBtn: $("menuUploadBtn"),
-  personalToggle: $("personalToggle"),
+  webSearchToggle: $("webSearchToggle"), personalToggle: $("personalToggle"),
   liveToggleBtn: $("liveToggleBtn"), stopVoiceBtn: $("stopVoiceBtn"),
   voiceStatus: $("liveStatus") || $("voiceStatus"), voiceMenuBtn: $("voiceMenuBtn"),
   voicePopover: $("voicePopover"), autoSpeakToggle: $("autoSpeakToggle"),
@@ -80,7 +130,6 @@ const state = {
   user: readJson(KEYS.user, null),
   sessions: Array.isArray(readJson(KEYS.sessions, [])) ? readJson(KEYS.sessions, []) : [],
   activeSessionId: localStorage.getItem(KEYS.activeId) || "",
-  attachments: [],
   readingFiles: false,
   busy: false,
   voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
@@ -101,9 +150,10 @@ const saveVoicePrefs = (patch) => {
 const getActiveSession = () => {
   let s = state.sessions.find((x) => x.id === state.activeSessionId) || state.sessions[0];
   if (!s) {
-    s = { id: `s_${Date.now()}`, title: "New chat", updatedAt: new Date().toISOString(), messages: [] };
+    s = { id: `s_${Date.now()}`, title: "New chat", updatedAt: new Date().toISOString(), messages: [], files: [] };
     state.sessions.unshift(s);
   }
+  if (!Array.isArray(s.files)) s.files = [];
   state.activeSessionId = s.id;
   return s;
 };
@@ -210,6 +260,7 @@ async function handleAuthSubmit(e) {
     syncVisibility();
     renderSessions();
     renderChat();
+    renderChips();
   } catch (err) {
     setAuthError(formatError(err) || "Authentication failed.");
   } finally {
@@ -236,11 +287,11 @@ const openDrawer = () => {
 };
 
 const createNewSession = () => {
-  const s = { id: `s_${Date.now()}`, title: "New chat", updatedAt: new Date().toISOString(), messages: [] };
+  const s = { id: `s_${Date.now()}`, title: "New chat", updatedAt: new Date().toISOString(), messages: [], files: [] };
   state.sessions.unshift(s);
   state.activeSessionId = s.id;
   saveSessions();
-  renderSessions(); renderChat(); closeDrawer(); setStatus("Ready.");
+  renderSessions(); renderChat(); renderChips(); closeDrawer(); setStatus("Ready.");
 };
 
 function renderSessions() {
@@ -253,14 +304,14 @@ function renderSessions() {
     const main = document.createElement("div");
     main.className = "hist-main";
     main.innerHTML = `<div class="hist-title">${escapeHtml(s.title || "Chat")}</div><div class="hist-date">${new Date(s.updatedAt || Date.now()).toLocaleString()}</div>`;
-    main.onclick = () => { state.activeSessionId = s.id; saveSessions(); renderSessions(); renderChat(); closeDrawer(); };
+    main.onclick = () => { state.activeSessionId = s.id; saveSessions(); renderSessions(); renderChat(); renderChips(); closeDrawer(); };
     const del = document.createElement("button");
     del.className = "hist-del"; del.type = "button"; del.textContent = "✕";
     del.onclick = (ev) => {
       ev.stopPropagation();
       state.sessions = state.sessions.filter((x) => x.id !== s.id);
       if (state.activeSessionId === s.id) state.activeSessionId = state.sessions[0]?.id || "";
-      saveSessions(); renderSessions(); renderChat();
+      saveSessions(); renderSessions(); renderChat(); renderChips();
     };
     row.append(main, del);
     dom.sessionList.appendChild(row);
@@ -279,7 +330,7 @@ function renderChat() {
     const bubble = document.createElement("div");
     bubble.className = `msg ${m.role === "user" ? "user" : "bot"}`;
     bubble.innerHTML = `<div class="meta">${m.role === "user" ? "You" : "Gezehegn AI"}</div><div class="body"></div>`;
-    bubble.querySelector(".body").textContent = m.content || "";
+    renderMessageBody(bubble.querySelector(".body"), m);
     dom.chatScroll.appendChild(bubble);
   }
   dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
@@ -287,12 +338,18 @@ function renderChat() {
 
 function renderChips() {
   if (!dom.chips) return;
+  const s = getActiveSession();
   dom.chips.innerHTML = "";
-  state.attachments.forEach((f, idx) => {
+  s.files.forEach((f, idx) => {
     const chip = document.createElement("span");
     chip.className = "chip";
     chip.innerHTML = `${escapeHtml(f.name)} <button type="button" aria-label="Remove">×</button>`;
-    chip.querySelector("button").onclick = () => { state.attachments.splice(idx, 1); renderChips(); };
+    chip.querySelector("button").onclick = () => {
+      s.files.splice(idx, 1);
+      saveSessions();
+      renderChips();
+      setStatus(`${s.files.length} file(s) attached to this chat.`);
+    };
     dom.chips.appendChild(chip);
   });
 }
@@ -305,20 +362,67 @@ const fileToDataUrl = (file) =>
     r.readAsDataURL(file);
   });
 
+function uploadLargeFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${BASE_URL}/files/upload`);
+    xhr.timeout = 10 * 60 * 1000;
+    if (state.token) xhr.setRequestHeader("Authorization", `Bearer ${state.token}`);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      try {
+        const data = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new Error(formatError(data) || `Upload failed (${xhr.status})`));
+      } catch {
+        reject(new Error(`Upload failed (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Network error during file upload."));
+    xhr.ontimeout = () => reject(new Error("Upload timed out."));
+    const form = new FormData();
+    form.append("file", file, file.name);
+    xhr.send(form);
+  });
+}
+
 async function handleFileSelection(files) {
   if (state.readingFiles) return;
+  const s = getActiveSession();
+  const remaining = MAX_FILES_PER_CHAT - s.files.length;
+  if (remaining <= 0) return setStatus(`Limit reached (${MAX_FILES_PER_CHAT} files per chat).`);
+
+  const batch = files.slice(0, remaining);
   state.readingFiles = true;
   let added = 0;
   try {
-    for (const file of files) {
-      if (file.size > MAX_BYTES) { setStatus(`Skipped ${file.name} (over 2 MB).`); continue; }
-      const b64 = (await fileToDataUrl(file)).split(",")[1] || "";
-      if (!b64) { setStatus(`Could not encode ${file.name}.`); continue; }
-      state.attachments.push({ name: file.name, mime_type: file.type || "application/octet-stream", size: file.size || 0, data_base64: b64 });
+    for (const file of batch) {
+      if (file.size > LARGE_UPLOAD_THRESHOLD) {
+        setStatus(`Uploading ${file.name} (${added + 1}/${batch.length})...`);
+        const uploaded = await uploadLargeFile(file, (pct) => setStatus(`Uploading ${file.name} (${pct}%)...`));
+        s.files.push({
+          name: uploaded.name || file.name,
+          mime_type: uploaded.mime_type || file.type || "application/octet-stream",
+          size: uploaded.size ?? file.size,
+          file_id: uploaded.file_id,
+        });
+      } else {
+        const b64 = (await fileToDataUrl(file)).split(",")[1] || "";
+        if (!b64) { setStatus(`Could not encode ${file.name}.`); continue; }
+        s.files.push({
+          name: file.name,
+          mime_type: file.type || "application/octet-stream",
+          size: file.size || 0,
+          data_base64: b64,
+        });
+      }
       added++;
     }
+    saveSessions();
     renderChips();
-    if (added) setStatus(`Attached ${state.attachments.length} file(s).`);
+    if (added) setStatus(`${s.files.length} file(s) attached to this chat.`);
   } catch (err) {
     setStatus(formatError(err));
   } finally {
@@ -328,12 +432,12 @@ async function handleFileSelection(files) {
 
 async function sendMessage() {
   if (state.busy) return;
-  const text = (dom.promptInput?.value || "").trim();
-  if (!text && !state.attachments.length) return;
-
   const s = getActiveSession();
+  const text = (dom.promptInput?.value || "").trim();
+  if (!text && !s.files.length) return;
+
   if (!s.messages.length && text) s.title = text.slice(0, 48);
-  const names = state.attachments.map((f) => f.name);
+  const names = s.files.map((f) => f.name);
   s.messages.push({ role: "user", content: names.length ? `${text || "[Attachment]"} (${names.join(", ")})` : text });
   const bot = { role: "assistant", content: "Thinking..." };
   s.messages.push(bot);
@@ -341,9 +445,11 @@ async function sendMessage() {
   saveSessions();
 
   if (dom.promptInput) dom.promptInput.value = "";
-  const attachments = state.attachments.filter((f) => f.data_base64);
-  state.attachments = [];
-  renderChips(); renderSessions(); renderChat();
+  const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
+  const attachments = s.files
+    .filter((f) => !f.file_id && f.data_base64)
+    .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
+  renderSessions(); renderChat();
 
   state.busy = true;
   if (dom.sendBtn) dom.sendBtn.disabled = true;
@@ -357,10 +463,12 @@ async function sendMessage() {
         max_output_tokens: 4096,
         save_file: false,
         personal_mode: Boolean(dom.personalToggle?.checked),
+        web_search: Boolean(dom.webSearchToggle?.checked),
         mode: dom.aiMode?.value || "general",
         output_format: state.uiMode === "task" ? "task" : "text",
         skill_instruction: "",
         attachments,
+        file_ids: fileIds,
         sources: [],
       },
     });
@@ -547,5 +655,6 @@ syncVisibility();
 bindEvents();
 renderSessions();
 renderChat();
+renderChips();
 checkServerHealth();
 syncCurrentUser();
