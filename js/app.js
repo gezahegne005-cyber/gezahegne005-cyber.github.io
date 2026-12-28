@@ -122,7 +122,7 @@ const state = {
   user: JSON.parse(localStorage.getItem(STORAGE_KEYS.user) || "null"),
   sessions: loadSessions(),
   activeSessionId: localStorage.getItem(STORAGE_KEYS.activeId) || "",
-  attachments: [], // [{ name, type, size, data_url }]
+  attachments: [], // [{ name, mime_type, size, data_base64 }]
   busy: false,
   voicePrefs: loadVoicePrefs(),
   recognition: null,
@@ -139,8 +139,12 @@ function loadSessions() {
 }
 
 function saveSessions() {
-  localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(state.sessions));
-  localStorage.setItem(STORAGE_KEYS.activeId, state.activeSessionId || "");
+  try {
+    localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(state.sessions));
+    localStorage.setItem(STORAGE_KEYS.activeId, state.activeSessionId || "");
+  } catch {
+    setStatus("Storage full; recent changes may not persist.");
+  }
 }
 
 function loadVoicePrefs() {
@@ -158,7 +162,11 @@ function loadVoicePrefs() {
 
 function saveVoicePrefs(patch) {
   state.voicePrefs = { ...state.voicePrefs, ...patch };
-  localStorage.setItem(STORAGE_KEYS.voicePrefs, JSON.stringify(state.voicePrefs));
+  try {
+    localStorage.setItem(STORAGE_KEYS.voicePrefs, JSON.stringify(state.voicePrefs));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 function getActiveSession() {
@@ -475,19 +483,27 @@ function fileToDataUrl(file) {
 
 async function handleFileSelection(files) {
   for (const file of files) {
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setStatus(`Skipped ${file.name} (over 2 MB limit).`);
+      continue;
+    }
     let dataUrl = "";
-    if (file.size <= MAX_ATTACHMENT_BYTES) {
-      try {
-        dataUrl = await fileToDataUrl(file);
-      } catch {
-        dataUrl = "";
-      }
+    try {
+      dataUrl = await fileToDataUrl(file);
+    } catch {
+      setStatus(`Could not read ${file.name}.`);
+      continue;
+    }
+    const base64Part = dataUrl.includes(",") ? dataUrl.split(",")[1] : "";
+    if (!base64Part) {
+      setStatus(`Could not encode ${file.name}.`);
+      continue;
     }
     state.attachments.push({
       name: file.name,
-      type: file.type || "application/octet-stream",
+      mime_type: file.type || "application/octet-stream",
       size: file.size || 0,
-      data_url: dataUrl,
+      data_base64: base64Part,
     });
   }
   renderChips();
@@ -515,12 +531,14 @@ async function sendMessage() {
   saveSessions();
 
   if (dom.promptInput) dom.promptInput.value = "";
-  const filesToSend = state.attachments.map((f) => ({
-    name: f.name,
-    type: f.type || "application/octet-stream",
-    size: f.size || 0,
-    ...(f.data_url ? { data_url: f.data_url } : {}),
-  }));
+  const filesToSend = state.attachments
+    .filter((f) => Boolean(f.data_base64))
+    .map((f) => ({
+      name: f.name,
+      mime_type: f.mime_type || "application/octet-stream",
+      size: f.size || 0,
+      data_base64: f.data_base64,
+    }));
   state.attachments = [];
   renderChips();
   renderSessions();
@@ -811,18 +829,44 @@ async function refreshAdminUsers() {
     const users = Array.isArray(data) ? data : data.users || [];
     dom.adminUsersBody.innerHTML = users
       .map(
-        (u) => `<tr>
+        (u) => `<tr data-user-id="${escapeHtml(u.id ?? "")}">
           <td>${escapeHtml(u.id ?? "")}</td>
           <td>${escapeHtml(u.email ?? "")}</td>
-          <td>${escapeHtml(u.role ?? "")}</td>
-          <td>${escapeHtml(String(u.is_active ?? u.active ?? ""))}</td>
-          <td>${escapeHtml(String(u.can_image ?? ""))}</td>
-          <td>${escapeHtml(String(u.chat_per_day ?? ""))}</td>
-          <td>${escapeHtml(String(u.img_per_day ?? ""))}</td>
-          <td>—</td>
+          <td><input class="adm-role" type="text" value="${escapeHtml(u.role ?? "")}" /></td>
+          <td><input class="adm-active" type="checkbox" ${u.is_active ?? u.active ? "checked" : ""} /></td>
+          <td><input class="adm-img" type="checkbox" ${u.can_image ? "checked" : ""} /></td>
+          <td><input class="adm-chat-lim" type="number" value="${escapeHtml(u.chat_per_day ?? "")}" /></td>
+          <td><input class="adm-img-lim" type="number" value="${escapeHtml(u.img_per_day ?? "")}" /></td>
+          <td><button type="button" class="pill-btn adm-save">Save</button></td>
         </tr>`
       )
       .join("");
+
+    dom.adminUsersBody.querySelectorAll(".adm-save").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const tr = btn.closest("tr");
+        const userId = tr?.dataset.userId;
+        if (!userId) return;
+        btn.disabled = true;
+        try {
+          await apiFetch(`/admin/users/${encodeURIComponent(userId)}`, {
+            method: "PATCH",
+            body: {
+              role: tr.querySelector(".adm-role")?.value?.trim() || "user",
+              is_active: Boolean(tr.querySelector(".adm-active")?.checked),
+              can_image: Boolean(tr.querySelector(".adm-img")?.checked),
+              chat_per_day: Number(tr.querySelector(".adm-chat-lim")?.value) || 0,
+              img_per_day: Number(tr.querySelector(".adm-img-lim")?.value) || 0,
+            },
+          });
+          setStatus(`Saved user ${userId}.`);
+        } catch (err) {
+          setStatus(`Save failed: ${formatError(err)}`);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
   } catch (err) {
     dom.adminUsersBody.innerHTML = `<tr><td colspan="8">${escapeHtml(formatError(err) || "Failed to load users")}</td></tr>`;
   }
