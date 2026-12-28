@@ -13,6 +13,8 @@ const DEFAULT_BASE =
   (typeof BACKEND_URL === "string" && BACKEND_URL.trim()) ||
   "https://gezahegn-ai-backend.onrender.com";
 
+const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024; // 2 MB inline payload guard
+
 function $(id) {
   return document.getElementById(id);
 }
@@ -120,7 +122,7 @@ const state = {
   user: JSON.parse(localStorage.getItem(STORAGE_KEYS.user) || "null"),
   sessions: loadSessions(),
   activeSessionId: localStorage.getItem(STORAGE_KEYS.activeId) || "",
-  attachments: [],
+  attachments: [], // [{ name, type, size, data_url }]
   busy: false,
   voicePrefs: loadVoicePrefs(),
   recognition: null,
@@ -462,6 +464,35 @@ function renderChips() {
   });
 }
 
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleFileSelection(files) {
+  for (const file of files) {
+    let dataUrl = "";
+    if (file.size <= MAX_ATTACHMENT_BYTES) {
+      try {
+        dataUrl = await fileToDataUrl(file);
+      } catch {
+        dataUrl = "";
+      }
+    }
+    state.attachments.push({
+      name: file.name,
+      type: file.type || "application/octet-stream",
+      size: file.size || 0,
+      data_url: dataUrl,
+    });
+  }
+  renderChips();
+}
+
 async function sendMessage() {
   if (state.busy) return;
   const text = (dom.promptInput?.value || "").trim();
@@ -472,14 +503,24 @@ async function sendMessage() {
     session.title = text.slice(0, 48);
   }
 
-  session.messages.push({ role: "user", content: text || "[Attachment]" });
+  const attachmentNames = state.attachments.map((f) => f.name);
+  const label = attachmentNames.length
+    ? `${text || "[Attachment]"} (${attachmentNames.join(", ")})`
+    : text;
+
+  session.messages.push({ role: "user", content: label });
   const assistantMsg = { role: "assistant", content: "Thinking..." };
   session.messages.push(assistantMsg);
   session.updatedAt = new Date().toISOString();
   saveSessions();
 
   if (dom.promptInput) dom.promptInput.value = "";
-  const filesToSend = state.attachments.map((f) => f.name);
+  const filesToSend = state.attachments.map((f) => ({
+    name: f.name,
+    type: f.type || "application/octet-stream",
+    size: f.size || 0,
+    ...(f.data_url ? { data_url: f.data_url } : {}),
+  }));
   state.attachments = [];
   renderChips();
   renderSessions();
@@ -493,7 +534,7 @@ async function sendMessage() {
     const data = await apiFetch("/chat", {
       method: "POST",
       body: {
-        prompt: text,
+        prompt: text || `Analyze attached file(s): ${attachmentNames.join(", ")}`,
         model: "gemini-3.5-flash-lite",
         max_output_tokens: 4096,
         save_file: false,
@@ -715,10 +756,9 @@ function bindEvents() {
   });
 
   dom.attachBtn?.addEventListener("click", () => dom.fileInput?.click());
-  dom.fileInput?.addEventListener("change", (e) => {
+  dom.fileInput?.addEventListener("change", async (e) => {
     const files = Array.from(e.target.files || []);
-    state.attachments.push(...files);
-    renderChips();
+    await handleFileSelection(files);
     e.target.value = "";
   });
 
