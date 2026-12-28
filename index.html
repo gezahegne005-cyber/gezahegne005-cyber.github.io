@@ -343,6 +343,24 @@
         .replace(/'/g, "&#39;");
     }
 
+    function isBigBookPrompt(text) {
+      return /\b(big\s+book|mega\s+book|full\s+textbook|encyclopedia|massive\s+book)\b/i.test(text || "");
+    }
+
+    function downloadBase64Docx(b64, filename) {
+      if (!b64) return;
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename || "gezehegn-ai-book.docx";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
     async function checkBackendHealth() {
       if (!backendHintEl) return;
       try {
@@ -626,6 +644,11 @@
           });
 
           actions.append(copyBtn, speakBtn, upBtn, downBtn, regenBtn, docxBtn);
+          if (item.bookDocxBase64) {
+            const bookBtn = document.createElement("button"); bookBtn.type = "button"; bookBtn.className = "pill-btn"; bookBtn.textContent = "Download Book (.docx)";
+            bookBtn.addEventListener("click", () => downloadBase64Docx(item.bookDocxBase64, item.bookFilename || "gezehegn-ai-book.docx"));
+            actions.appendChild(bookBtn);
+          }
           div.appendChild(actions);
         }
         chatEl.appendChild(div);
@@ -767,8 +790,9 @@
       const uploadedNote = pendingUploadedFiles.length
         ? `\n[Uploaded server files: ${pendingUploadedFiles.map((u) => u.original_name).join(", ")}]`
         : "";
+      const fullPrompt = taskPrefix + text + extra + uploadedNote;
       const payload = {
-        prompt: taskPrefix + text + extra + uploadedNote,
+        prompt: fullPrompt,
         model: ENGINE_PROFILE,
         mode: aiModeEl.value || "general",
         personal_mode: personalToggle.checked,
@@ -779,6 +803,37 @@
       };
       addMessage("user", text); const bot = addMessage("bot", "");
       promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; pendingUploadedFiles = []; renderChips(); sendBtn.disabled = true;
+
+      if (isBigBookPrompt(text)) {
+        statusEl.textContent = "Building multi-chapter book...";
+        try {
+          const bookRes = await apiFetch("/book/generate", {
+            method: "POST",
+            body: JSON.stringify({
+              topic: text,
+              audience_level: aiModeEl.value === "student" ? "KG to University" : "University",
+              chapters: 8,
+              model: "gemini-2.5-flash",
+              mode: aiModeEl.value || "student",
+              include_exercises: true
+            })
+          });
+          const bd = await parseJsonOrText(bookRes);
+          if (bookRes.ok) {
+            bot.text = bd.markdown || "(Empty book)";
+            bot.bookDocxBase64 = bd.docx_base64 || "";
+            bot.bookFilename = bd.filename || "gezehegn-ai-book.docx";
+            if (bd.docx_base64) downloadBase64Docx(bd.docx_base64, bot.bookFilename);
+            statusEl.textContent = "Book ready.";
+            saveState(); renderChat(); await refreshMe();
+            return;
+          }
+          statusEl.textContent = "Falling back to standard response...";
+        } catch {
+          statusEl.textContent = "Falling back to standard response...";
+        }
+      }
+
       try {
         const res = await apiFetch("/chat/stream", { method: "POST", body: JSON.stringify(payload) });
         if (res.ok && res.body) {
@@ -788,7 +843,7 @@
             buf += dec.decode(value, { stream: true }); const parts = buf.split("\n\n"); buf = parts.pop() || "";
             for (const p of parts) {
               const line = p.split("\n").find((l) => l.startsWith("data: ")); if (!line) continue;
-              const raw = line.slice(6).trim(); if (raw === "[DONE]") { saveState(); renderChat(); await refreshMe(); return; }
+              const raw = line.slice(6).trim(); if (raw === "[DONE]") { statusEl.textContent = "Ready."; saveState(); renderChat(); await refreshMe(); return; }
               const obj = JSON.parse(raw);
               if (Array.isArray(obj.citations)) { bot.citations = obj.citations; saveState(); renderChat(); }
               if (obj.delta) { bot.text += sanitizeErrorText(obj.delta); saveState(); renderChat(); }
@@ -799,8 +854,9 @@
         const d = await parseJsonOrText(fallback);
         if (Array.isArray(d.citations)) bot.citations = d.citations;
         bot.text = fallback.ok ? (d.reply || "(Empty)") : `Error ${fallback.status}: ${formatDetail(d.detail, fallback.status)}`;
+        statusEl.textContent = "Ready.";
         saveState(); renderChat(); await refreshMe();
-      } catch (err) { bot.text = `Network error: ${sanitizeErrorText(err.message)}`; saveState(); renderChat(); }
+      } catch (err) { bot.text = `Network error: ${sanitizeErrorText(err.message)}`; statusEl.textContent = "Ready."; saveState(); renderChat(); }
       finally { sendBtn.disabled = false; promptEl.focus(); }
     }
 
