@@ -331,6 +331,115 @@ function renderSessions() {
   }
 }
 
+function downloadBlob(content, filename, mimeType) {
+  const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function saveMessageAsDoc(message, sessionTitle = "reply") {
+  const base = (sessionTitle || "reply").replace(/[^\w-]+/g, "_");
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(base)}</title></head><body>${
+    window.marked && window.DOMPurify
+      ? window.DOMPurify.sanitize(window.marked.parse(normalizeMarkdown(message.content || ""), { breaks: true, gfm: true }))
+      : `<pre>${escapeHtml(message.content || "")}</pre>`
+  }</body></html>`;
+  downloadBlob(`\ufeff${html}`, `${base}.doc`, "application/msword;charset=utf-8");
+}
+
+function printMessageAsPdf(message, sessionTitle = "Gezehegn AI Reply") {
+  const win = window.open("", "_blank", "width=820,height=700");
+  if (!win) return print();
+  const bodyHtml =
+    window.marked && window.DOMPurify
+      ? window.DOMPurify.sanitize(window.marked.parse(normalizeMarkdown(message.content || ""), { breaks: true, gfm: true }))
+      : `<pre>${escapeHtml(message.content || "")}</pre>`;
+  win.document.write(
+    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(sessionTitle)}</title><style>body{font-family:system-ui,Arial,sans-serif;max-width:760px;margin:32px auto;line-height:1.6;color:#0f172a;}pre{white-space:pre-wrap;}</style></head><body>${bodyHtml}</body></html>`
+  );
+  win.document.close();
+  win.focus();
+  win.print();
+}
+
+async function shareMessage(message) {
+  const text = message.content || "";
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Gezehegn AI", text });
+      setStatus("Shared.");
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    setStatus("Copied shareable text to clipboard.");
+  } catch {
+    setStatus("Share not supported in this browser.");
+  }
+}
+
+async function regenerateAssistantMessage(session, msgIndex) {
+  if (state.busy) return;
+  let promptText = "";
+  for (let i = msgIndex - 1; i >= 0; i--) {
+    if (session.messages[i]?.role === "user") {
+      promptText = session.messages[i].content || "";
+      break;
+    }
+  }
+  if (!promptText) return setStatus("No earlier prompt to redo.");
+
+  const target = session.messages[msgIndex];
+  if (!target) return;
+  target.content = "Thinking...";
+  session.updatedAt = new Date().toISOString();
+  saveSessions();
+  renderChat();
+
+  state.busy = true;
+  if (dom.sendBtn) dom.sendBtn.disabled = true;
+  setStatus("Regenerating...");
+  try {
+    const fileIds = (session.files || []).filter((f) => f.file_id).map((f) => f.file_id);
+    const attachments = (session.files || [])
+      .filter((f) => !f.file_id && f.data_base64)
+      .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
+    const data = await apiFetch("/chat", {
+      method: "POST",
+      body: {
+        prompt: promptText,
+        model: "gemini-3.5-flash-lite",
+        max_output_tokens: 4096,
+        save_file: false,
+        personal_mode: Boolean(dom.personalToggle?.checked),
+        web_search: Boolean(dom.webSearchToggle?.checked),
+        mode: dom.aiMode?.value || "general",
+        output_format: state.uiMode === "task" ? "task" : "text",
+        skill_instruction: "",
+        attachments,
+        file_ids: fileIds,
+        sources: [],
+      },
+    });
+    const reply = data.reply || data.response || data.answer;
+    target.content = typeof reply === "string" ? reply : formatError(reply || data);
+    setStatus("Ready.");
+  } catch (err) {
+    target.content = `Error: ${formatError(err)}`;
+    setStatus("Error.");
+  } finally {
+    state.busy = false;
+    if (dom.sendBtn) dom.sendBtn.disabled = false;
+    session.updatedAt = new Date().toISOString();
+    saveSessions();
+    renderChat();
+  }
+}
+
 function renderChat() {
   if (!dom.chatScroll) return;
   const s = getActiveSession();
@@ -339,11 +448,93 @@ function renderChat() {
   dom.welcome?.classList.toggle("hidden", msgs.length > 0);
   dom.chatScroll.innerHTML = "";
   if (!msgs.length && dom.welcome) return dom.chatScroll.appendChild(dom.welcome);
-  for (const m of msgs) {
+
+  for (let idx = 0; idx < msgs.length; idx++) {
+    const m = msgs[idx];
     const bubble = document.createElement("div");
     bubble.className = `msg ${m.role === "user" ? "user" : "bot"}`;
     bubble.innerHTML = `<div class="meta">${m.role === "user" ? "You" : "Gezehegn AI"}</div><div class="body"></div>`;
     renderMessageBody(bubble.querySelector(".body"), m);
+
+    if (m.role !== "user") {
+      const actions = document.createElement("div");
+      actions.className = "msg-actions";
+
+      const mkBtn = (label, title, active, onClick) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `icon-action${active ? " active" : ""}`;
+        b.textContent = label;
+        b.title = title;
+        b.setAttribute("aria-label", title);
+        b.onclick = onClick;
+        return b;
+      };
+
+      const likeBtn = mkBtn("👍", "Good response", m.feedback === "up", () => {
+        m.feedback = m.feedback === "up" ? null : "up";
+        saveSessions(); renderChat();
+      });
+      const dislikeBtn = mkBtn("👎", "Bad response", m.feedback === "down", () => {
+        m.feedback = m.feedback === "down" ? null : "down";
+        saveSessions(); renderChat();
+      });
+      const redoBtn = mkBtn("↻", "Redo response", false, () => regenerateAssistantMessage(s, idx));
+      const copyBtn = mkBtn("⧉", "Copy response", false, async () => {
+        try {
+          await navigator.clipboard.writeText(m.content || "");
+          setStatus("Copied response.");
+        } catch {
+          setStatus("Copy failed.");
+        }
+      });
+
+      const moreWrap = document.createElement("div");
+      moreWrap.className = "msg-more-wrap";
+      const moreBtn = mkBtn("•••", "More actions", false, (ev) => {
+        ev.stopPropagation();
+        document.querySelectorAll(".msg-more-menu").forEach((el) => {
+          if (el !== menu) el.classList.add("hidden");
+        });
+        menu.classList.toggle("hidden");
+      });
+
+      const menu = document.createElement("div");
+      menu.className = "msg-more-menu hidden";
+      const addItem = (label, onClick, danger = false) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `msg-more-item${danger ? " danger" : ""}`;
+        item.textContent = label;
+        item.onclick = (ev) => { ev.stopPropagation(); menu.classList.add("hidden"); onClick(); };
+        menu.appendChild(item);
+      };
+
+      addItem("Save as DOC", () => saveMessageAsDoc(m, s.title));
+      addItem("Save as PDF", () => printMessageAsPdf(m, s.title));
+      addItem("Share", () => shareMessage(m));
+      const sep = document.createElement("hr");
+      sep.className = "msg-more-sep";
+      menu.appendChild(sep);
+      addItem("Read aloud", () => speakText(m.content || ""));
+      addItem("Copy Markdown", async () => {
+        try {
+          await navigator.clipboard.writeText(normalizeMarkdown(m.content || ""));
+          setStatus("Copied Markdown.");
+        } catch {
+          setStatus("Copy failed.");
+        }
+      });
+      addItem("Delete message", () => {
+        const realIdx = s.messages.indexOf(m);
+        if (realIdx !== -1) s.messages.splice(realIdx, 1);
+        saveSessions(); renderChat();
+      }, true);
+
+      moreWrap.append(moreBtn, menu);
+      actions.append(likeBtn, dislikeBtn, redoBtn, copyBtn, moreWrap);
+      bubble.appendChild(actions);
+    }
     dom.chatScroll.appendChild(bubble);
   }
   dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
@@ -519,10 +710,7 @@ function exportSession(format) {
     txt: [s.messages.map((m) => `${m.role}: ${m.content}`).join("\n\n"), "text/plain;charset=utf-8"],
   };
   const [content, type] = map[format] || map.txt;
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `${base}.${format}` });
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadBlob(content, `${base}.${format}`, type);
 }
 
 const stopSpeaking = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); };
@@ -622,13 +810,21 @@ function bindEvents() {
 
   dom.menuBtn?.addEventListener("click", openDrawer);
   dom.closeDrawerBtn?.addEventListener("click", closeDrawer);
-  dom.backdrop?.addEventListener("click", () => { closeDrawer(); dom.toolsMenu?.classList.add("hidden"); dom.voicePopover?.classList.add("hidden"); });
+  dom.backdrop?.addEventListener("click", () => {
+    closeDrawer();
+    dom.toolsMenu?.classList.add("hidden");
+    dom.voicePopover?.classList.add("hidden");
+    document.querySelectorAll(".msg-more-menu").forEach((el) => el.classList.add("hidden"));
+  });
 
   document.addEventListener("click", (e) => {
     if (dom.toolsMenu && !dom.toolsMenu.contains(e.target) && !dom.toolsBtn?.contains(e.target)) dom.toolsMenu.classList.add("hidden");
     if (dom.voicePopover && !dom.voicePopover.contains(e.target) && !dom.voiceMenuBtn?.contains(e.target)) {
       dom.voicePopover.classList.add("hidden");
       dom.voiceMenuBtn?.setAttribute("aria-expanded", "false");
+    }
+    if (!e.target.closest?.(".msg-more-wrap")) {
+      document.querySelectorAll(".msg-more-menu").forEach((el) => el.classList.add("hidden"));
     }
   });
 
