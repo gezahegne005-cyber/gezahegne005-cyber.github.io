@@ -418,10 +418,15 @@ async function sendMessage() {
       method: "POST",
       body: {
         prompt: text,
-        message: text,
+        model: "gemini-3.5-flash-lite",
+        max_output_tokens: 4096,
+        save_file: false,
+        personal_mode: Boolean(dom.personalToggle?.checked),
+        mode: "general",
+        output_format: "text",
+        skill_instruction: "",
         attachments: filesToSend,
-        web_search: Boolean(dom.webSearchToggle?.checked),
-        personal_intelligence: Boolean(dom.personalToggle?.checked),
+        sources: [],
       },
     });
     const reply = data.reply || data.response || data.answer;
