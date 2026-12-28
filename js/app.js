@@ -116,6 +116,7 @@ const dom = {
   promptInput: $("promptInput"), sendBtn: $("sendBtn"), micBtn: $("micBtn"), aiMode: $("aiMode"),
   attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"), fileInput: $("fileInput"),
   chips: $("activeChips") || $("chips"),
+  composerCard: document.querySelector(".composer-card") || document.querySelector(".composer-wrap"),
   toolsBtn: $("toolsBtn"), toolsMenu: $("toolsMenu"), menuUploadBtn: $("menuUploadBtn"),
   webSearchToggle: $("webSearchToggle"), personalToggle: $("personalToggle"),
   liveToggleBtn: $("liveToggleBtn"), stopVoiceBtn: $("stopVoiceBtn"),
@@ -144,6 +145,12 @@ const state = {
   voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
   recognition: null,
   liveActive: false,
+};
+
+const autoResizePrompt = () => {
+  if (!dom.promptInput) return;
+  dom.promptInput.style.height = "auto";
+  dom.promptInput.style.height = `${Math.min(dom.promptInput.scrollHeight, 220)}px`;
 };
 
 const saveSessions = () => {
@@ -215,6 +222,15 @@ const syncVisibility = () => {
   dom.adminBtn?.classList.toggle("hidden", !isAdminUser(state.user));
 };
 
+const signOut = (reason = "") => {
+  stopSpeaking(); stopLiveVoice();
+  state.token = ""; state.user = null;
+  localStorage.removeItem(KEYS.token); localStorage.removeItem(KEYS.user);
+  dom.adminPanel?.classList.add("hidden");
+  syncVisibility();
+  if (reason) setAuthError(reason);
+};
+
 async function apiFetch(path, { method = "GET", body = null, auth = true, retries = 2 } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (auth && state.token) headers.Authorization = `Bearer ${state.token}`;
@@ -233,6 +249,9 @@ async function apiFetch(path, { method = "GET", body = null, auth = true, retrie
       let data = {};
       if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
       if (!res.ok) {
+        if (res.status === 401 && auth && path !== "/auth/me") {
+          signOut("Session expired. Please sign in again.");
+        }
         const msg = formatError(data) || `Request failed (${res.status})`;
         const reqId = data?.request_id ? ` [req: ${data.request_id}]` : "";
         if (attempt < retries && RETRYABLE_STATUSES.has(res.status) && method === "GET") {
@@ -314,14 +333,6 @@ async function handleAuthSubmit(e) {
   }
 }
 
-const signOut = () => {
-  stopSpeaking(); stopLiveVoice();
-  state.token = ""; state.user = null;
-  localStorage.removeItem(KEYS.token); localStorage.removeItem(KEYS.user);
-  dom.adminPanel?.classList.add("hidden");
-  syncVisibility();
-};
-
 const closeDrawer = () => {
   dom.drawer?.classList.remove("open");
   dom.backdrop?.classList.add("hidden");
@@ -351,6 +362,16 @@ function renderSessions() {
     main.className = "hist-main";
     main.innerHTML = `<div class="hist-title">${escapeHtml(s.title || "Chat")}</div><div class="hist-date">${new Date(s.updatedAt || Date.now()).toLocaleString()}</div>`;
     main.onclick = () => { state.activeSessionId = s.id; saveSessions(); renderSessions(); renderChat(); renderChips(); closeDrawer(); };
+    main.ondblclick = (ev) => {
+      ev.stopPropagation();
+      const nextTitle = prompt("Rename chat:", s.title || "Chat");
+      if (nextTitle && nextTitle.trim()) {
+        s.title = nextTitle.trim().slice(0, 80);
+        s.updatedAt = new Date().toISOString();
+        saveSessions();
+        renderSessions();
+      }
+    };
     const del = document.createElement("button");
     del.className = "hist-del"; del.type = "button"; del.textContent = "✕";
     del.onclick = (ev) => {
@@ -601,6 +622,19 @@ function renderChips() {
     };
     dom.chips.appendChild(chip);
   });
+  if (s.files.length > 1) {
+    const clearFilesBtn = document.createElement("button");
+    clearFilesBtn.type = "button";
+    clearFilesBtn.className = "pill-btn";
+    clearFilesBtn.textContent = "Clear files";
+    clearFilesBtn.onclick = () => {
+      s.files = [];
+      saveSessions();
+      renderChips();
+      setStatus("Cleared attached files.");
+    };
+    dom.chips.appendChild(clearFilesBtn);
+  }
 }
 
 const fileToDataUrl = (file) =>
@@ -625,6 +659,7 @@ function uploadLargeFileOnce(file, onProgress) {
         const data = JSON.parse(xhr.responseText || "{}");
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
         else {
+          if (xhr.status === 401) signOut("Session expired. Please sign in again.");
           const err = new Error(formatError(data) || `Upload failed (${xhr.status})`);
           err.status = xhr.status;
           reject(err);
@@ -725,7 +760,7 @@ async function sendMessage() {
   saveSessions();
 
   const prevPrompt = dom.promptInput ? dom.promptInput.value : "";
-  if (dom.promptInput) dom.promptInput.value = "";
+  if (dom.promptInput) { dom.promptInput.value = ""; autoResizePrompt(); }
   const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
   const attachments = s.files
     .filter((f) => !f.file_id && f.data_base64)
@@ -758,7 +793,7 @@ async function sendMessage() {
     bot.content = typeof reply === "string" ? reply : formatError(reply || data);
     setStatus("Ready.");
   } catch (err) {
-    if (dom.promptInput && !dom.promptInput.value) dom.promptInput.value = prevPrompt;
+    if (dom.promptInput && !dom.promptInput.value) { dom.promptInput.value = prevPrompt; autoResizePrompt(); }
     bot.content = `Error: ${formatError(err)}`;
     setStatus("Error.");
   } finally {
@@ -807,7 +842,7 @@ function toggleLiveVoice() {
   rec.lang = state.voicePrefs.lang || "en-US";
   rec.onresult = (ev) => {
     const t = ev.results?.[0]?.[0]?.transcript || "";
-    if (t && dom.promptInput) { dom.promptInput.value = t; sendMessage(); }
+    if (t && dom.promptInput) { dom.promptInput.value = t; autoResizePrompt(); sendMessage(); }
   };
   rec.onend = rec.onerror = stopLiveVoice;
   state.recognition = rec;
@@ -872,7 +907,7 @@ function bindEvents() {
   dom.authTabLogin?.addEventListener("click", () => setAuthMode("login"));
   dom.authTabRegister?.addEventListener("click", () => setAuthMode("register"));
   (dom.authForm || dom.authSubmitBtn)?.addEventListener(dom.authForm ? "submit" : "click", handleAuthSubmit);
-  dom.signOutBtn?.addEventListener("click", signOut);
+  dom.signOutBtn?.addEventListener("click", () => signOut());
   dom.modeChatBtn?.addEventListener("click", () => setUiMode("chat"));
   dom.modeTaskBtn?.addEventListener("click", () => setUiMode("task"));
   dom.statusActionBtn?.addEventListener("click", createNewSession);
@@ -915,6 +950,7 @@ function bindEvents() {
   dom.expCsv?.addEventListener("click", () => exportSession("csv"));
 
   dom.sendBtn?.addEventListener("click", sendMessage);
+  dom.promptInput?.addEventListener("input", autoResizePrompt);
   dom.promptInput?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
 
   dom.attachBtn?.addEventListener("click", () => dom.fileInput?.click());
@@ -923,6 +959,25 @@ function bindEvents() {
     e.target.value = "";
     if (files.length) await handleFileSelection(files);
   });
+
+  if (dom.composerCard) {
+    dom.composerCard.addEventListener("dragover", (e) => {
+      if (!e.dataTransfer?.types?.includes("Files")) return;
+      e.preventDefault();
+      dom.composerCard.classList.add("drag-over");
+      setStatus("Drop files to attach to this chat.");
+    });
+    dom.composerCard.addEventListener("dragleave", () => {
+      dom.composerCard.classList.remove("drag-over");
+    });
+    dom.composerCard.addEventListener("drop", async (e) => {
+      dom.composerCard.classList.remove("drag-over");
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
+      e.preventDefault();
+      await handleFileSelection(files);
+    });
+  }
 
   dom.toolsBtn?.addEventListener("click", (e) => { e.stopPropagation(); dom.toolsMenu?.classList.toggle("hidden"); });
   dom.menuUploadBtn?.addEventListener("click", (e) => { e.stopPropagation(); dom.toolsMenu?.classList.add("hidden"); dom.fileInput?.click(); });
@@ -945,6 +1000,7 @@ setAuthMode("login");
 setUiMode("chat");
 syncVisibility();
 bindEvents();
+autoResizePrompt();
 renderSessions();
 renderChat();
 renderChips();
