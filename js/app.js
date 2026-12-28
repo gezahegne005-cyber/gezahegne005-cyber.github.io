@@ -1,4 +1,4 @@
-import { API_BASE } from "./config.js";
+import { API_BASE, BACKEND_URL } from "./config.js";
 
 const STORAGE_KEYS = {
   token: "gezahegn_ai_token",
@@ -10,10 +10,43 @@ const STORAGE_KEYS = {
 
 const DEFAULT_BASE =
   (typeof API_BASE === "string" && API_BASE.trim()) ||
+  (typeof BACKEND_URL === "string" && BACKEND_URL.trim()) ||
   "https://gezahegn-ai-backend.onrender.com";
 
 function $(id) {
   return document.getElementById(id);
+}
+
+function formatError(err) {
+  if (!err) return "Unknown error";
+  if (typeof err === "string") return err;
+
+  if (err instanceof Error && err.message && err.message !== "[object Object]") {
+    return err.message;
+  }
+
+  const candidate = err.detail ?? err.error ?? err.message ?? err;
+  if (typeof candidate === "string" && candidate !== "[object Object]") {
+    return candidate;
+  }
+
+  if (Array.isArray(candidate)) {
+    return candidate
+      .map((item) => {
+        if (typeof item === "string") return item;
+        const loc = Array.isArray(item?.loc) ? item.loc.join(".") : "";
+        const msg = item?.msg || item?.message || formatError(item);
+        return loc ? `${loc}: ${msg}` : msg;
+      })
+      .join("; ");
+  }
+
+  try {
+    const serialized = JSON.stringify(candidate);
+    return serialized && serialized !== "{}" ? serialized : "Request failed";
+  } catch {
+    return "Request failed";
+  }
 }
 
 const dom = {
@@ -175,16 +208,26 @@ async function apiFetch(path, { method = "GET", body = null, auth = true } = {})
       body: body ? JSON.stringify(body) : null,
       signal: controller.signal,
     });
-    const data = await res.json().catch(() => ({}));
+    const rawText = await res.text().catch(() => "");
+    let data = {};
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = { detail: rawText };
+      }
+    }
+
     if (!res.ok) {
-      throw new Error(data.detail || data.message || `Request failed (${res.status})`);
+      const msg = formatError(data) || `Request failed (${res.status})`;
+      throw new Error(msg);
     }
     return data;
   } catch (err) {
     if (err?.name === "AbortError") {
       throw new Error("Server timed out (Render may still be waking up). Try again.");
     }
-    throw err;
+    throw new Error(formatError(err));
   } finally {
     clearTimeout(timer);
   }
@@ -237,7 +280,7 @@ async function handleAuthSubmit(e) {
     renderSessions();
     renderChat();
   } catch (err) {
-    setAuthError(err?.message || "Authentication failed.");
+    setAuthError(formatError(err) || "Authentication failed.");
   } finally {
     if (dom.authSubmitBtn) dom.authSubmitBtn.disabled = false;
   }
@@ -380,9 +423,11 @@ async function sendMessage() {
         personal_intelligence: Boolean(dom.personalToggle?.checked),
       },
     });
-    assistantMsg.content = data.reply || data.response || data.answer || JSON.stringify(data);
+    const reply = data.reply || data.response || data.answer;
+    assistantMsg.content =
+      typeof reply === "string" ? reply : formatError(reply || data);
   } catch (err) {
-    assistantMsg.content = `Error: ${err?.message || "Failed to get response."}`;
+    assistantMsg.content = `Error: ${formatError(err)}`;
   } finally {
     state.busy = false;
     if (dom.sendBtn) dom.sendBtn.disabled = false;
@@ -596,7 +641,7 @@ async function refreshAdminUsers() {
       )
       .join("");
   } catch (err) {
-    dom.adminUsersBody.innerHTML = `<tr><td colspan="3">${escapeHtml(err?.message || "Failed to load users")}</td></tr>`;
+    dom.adminUsersBody.innerHTML = `<tr><td colspan="3">${escapeHtml(formatError(err) || "Failed to load users")}</td></tr>`;
   }
 }
 
