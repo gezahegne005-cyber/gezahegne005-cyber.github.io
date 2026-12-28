@@ -417,6 +417,7 @@ async function sendMessage() {
     const data = await apiFetch("/chat", {
       method: "POST",
       body: {
+        prompt: text,
         message: text,
         attachments: filesToSend,
         web_search: Boolean(dom.webSearchToggle?.checked),
