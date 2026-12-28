@@ -62,7 +62,7 @@ const dom = {
 
   appShell: $("appShell"),
   userChip: $("userChip"),
-  adminBtn: $("adminBtn"),
+  adminBtn: $("adminBtn") || $("adminToggleBtn"),
   adminPanel: $("adminPanel"),
   refreshUsersBtn: $("refreshUsersBtn"),
   adminUsersBody: $("adminUsersBody"),
@@ -82,18 +82,19 @@ const dom = {
   welcome: $("welcome"),
   promptInput: $("promptInput") || $("prompt"),
   sendBtn: $("sendBtn"),
+  attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"),
   fileInput: $("fileInput"),
   chips: $("chips"),
 
-  toolsBtn: $("toolsBtn"),
-  toolsMenu: $("toolsMenu"),
+  toolsBtn: $("toolsBtn") || $("moreBtn") || $("menuMoreBtn"),
+  toolsMenu: $("toolsMenu") || $("moreMenu"),
   webSearchToggle: $("webSearchToggle"),
   personalToggle: $("personalToggle"),
 
   liveToggleBtn: $("liveToggleBtn"),
   stopVoiceBtn: $("stopVoiceBtn"),
   voiceStatus: $("voiceStatus"),
-  voiceMenuBtn: $("voiceMenuBtn"),
+  voiceMenuBtn: $("voiceMenuBtn") || $("voiceMoreBtn"),
   voicePopover: $("voicePopover"),
   autoSpeakToggle: $("autoSpeakToggle"),
   voiceLangSelect: $("voiceLangSelect"),
@@ -179,6 +180,16 @@ function setAuthMode(nextMode) {
   setAuthError("");
 }
 
+function isAdminUser(user) {
+  if (!user) return false;
+  return (
+    user.role === "admin" ||
+    user.is_admin === true ||
+    user.admin === true ||
+    (Array.isArray(user.roles) && user.roles.includes("admin"))
+  );
+}
+
 function syncVisibility() {
   const authed = Boolean(state.token);
   dom.authGate?.classList.toggle("hidden", authed);
@@ -188,8 +199,7 @@ function syncVisibility() {
     dom.userChip.textContent = state.user?.email || (authed ? "Signed in" : "");
   }
   if (dom.adminBtn) {
-    const isAdmin = state.user?.role === "admin" || state.user?.is_admin === true;
-    dom.adminBtn.classList.toggle("hidden", !isAdmin);
+    dom.adminBtn.classList.toggle("hidden", !isAdminUser(state.user));
   }
 }
 
@@ -230,6 +240,20 @@ async function apiFetch(path, { method = "GET", body = null, auth = true } = {})
     throw new Error(formatError(err));
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function syncCurrentUser() {
+  if (!state.token) return;
+  try {
+    const me = await apiFetch("/auth/me");
+    if (me && typeof me === "object") {
+      state.user = { ...(state.user || {}), ...(me.user || me) };
+      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(state.user));
+      syncVisibility();
+    }
+  } catch {
+    // Ignore if /auth/me is not present on backend
   }
 }
 
@@ -276,6 +300,7 @@ async function handleAuthSubmit(e) {
     localStorage.setItem(STORAGE_KEYS.token, state.token);
     localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(state.user));
 
+    await syncCurrentUser();
     syncVisibility();
     renderSessions();
     renderChat();
@@ -565,6 +590,24 @@ function bindEvents() {
     dom.voicePopover?.classList.add("hidden");
   });
 
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (
+      dom.toolsMenu &&
+      !dom.toolsMenu.contains(target) &&
+      !dom.toolsBtn?.contains(target)
+    ) {
+      dom.toolsMenu.classList.add("hidden");
+    }
+    if (
+      dom.voicePopover &&
+      !dom.voicePopover.contains(target) &&
+      !dom.voiceMenuBtn?.contains(target)
+    ) {
+      dom.voicePopover.classList.add("hidden");
+    }
+  });
+
   dom.newChatBtn?.addEventListener("click", () => {
     const s = {
       id: `s_${Date.now()}`,
@@ -592,6 +635,7 @@ function bindEvents() {
     }
   });
 
+  dom.attachBtn?.addEventListener("click", () => dom.fileInput?.click());
   dom.fileInput?.addEventListener("change", (e) => {
     const files = Array.from(e.target.files || []);
     state.attachments.push(...files);
@@ -657,3 +701,4 @@ bindEvents();
 renderSessions();
 renderChat();
 checkServerHealth();
+syncCurrentUser();
