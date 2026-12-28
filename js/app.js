@@ -6,6 +6,7 @@ const KEYS = {
   sessions: "gezahegn_ai_sessions_v1",
   activeId: "gezahegn_ai_active_session",
   voicePrefs: "gezahegn_ai_voice_prefs",
+  notes: "gezahegn_ai_notes_v1",
 };
 
 const BASE_URL = (
@@ -132,6 +133,7 @@ const state = {
   activeSessionId: localStorage.getItem(KEYS.activeId) || "",
   readingFiles: false,
   busy: false,
+  eventsBound: false,
   voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
   recognition: null,
   liveActive: false,
@@ -167,6 +169,7 @@ const getActiveSession = () => {
     state.sessions.unshift(s);
   }
   if (!Array.isArray(s.files)) s.files = [];
+  if (!Array.isArray(s.messages)) s.messages = [];
   state.activeSessionId = s.id;
   return s;
 };
@@ -513,6 +516,17 @@ function renderChat() {
       addItem("Save as DOC", () => saveMessageAsDoc(m, s.title));
       addItem("Save as PDF", () => printMessageAsPdf(m, s.title));
       addItem("Share", () => shareMessage(m));
+      addItem("Save as Note", () => {
+        const notes = readJson(KEYS.notes, []);
+        notes.unshift({
+          id: `n_${Date.now()}`,
+          title: s.title || "Summary Note",
+          body: m.content || "",
+          createdAt: new Date().toISOString(),
+        });
+        writeJson(KEYS.notes, notes);
+        setStatus("Saved to local notes.");
+      });
       const sep = document.createElement("hr");
       sep.className = "msg-more-sep";
       menu.appendChild(sep);
@@ -794,6 +808,9 @@ async function refreshAdminUsers() {
 }
 
 function bindEvents() {
+  if (state.eventsBound) return;
+  state.eventsBound = true;
+
   dom.authTabLogin?.addEventListener("click", () => setAuthMode("login"));
   dom.authTabRegister?.addEventListener("click", () => setAuthMode("register"));
   (dom.authForm || dom.authSubmitBtn)?.addEventListener(dom.authForm ? "submit" : "click", handleAuthSubmit);
