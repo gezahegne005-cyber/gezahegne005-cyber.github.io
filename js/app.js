@@ -52,49 +52,61 @@ function formatError(err) {
 const dom = {
   authGate: $("authGate"),
   authForm: $("authForm"),
-  authTabLogin: $("authTabLogin") || $("loginTab"),
-  authTabRegister: $("authTabRegister") || $("registerTab"),
-  authEmail: $("authEmail") || $("emailInput"),
-  authPassword: $("authPassword") || $("passwordInput"),
-  authSubmitBtn: $("authSubmitBtn") || $("loginBtn"),
-  authError: $("authError") || $("authErr"),
-  serverStatus: $("serverStatus"),
+  authTabLogin: $("tabLogin") || $("authTabLogin"),
+  authTabRegister: $("tabRegister") || $("authTabRegister"),
+  authEmail: $("authEmail"),
+  authPassword: $("authPassword"),
+  authSubmitBtn: $("authSubmitBtn"),
+  authError: $("authError"),
+  serverStatus: $("backendHint") || $("serverStatus"),
 
   appShell: $("appShell"),
-  userChip: $("userChip"),
-  adminBtn: $("adminBtn") || $("adminToggleBtn"),
+  userChip: $("userBadge") || $("userChip"),
+  adminBtn: $("adminToggleBtn") || $("adminBtn"),
   adminPanel: $("adminPanel"),
   refreshUsersBtn: $("refreshUsersBtn"),
   adminUsersBody: $("adminUsersBody"),
-  signOutBtn: $("signOutBtn") || $("logoutBtn"),
+  signOutBtn: $("logoutBtn") || $("signOutBtn"),
 
-  drawer: $("drawer") || $("sidebar"),
-  backdrop: $("backdrop"),
-  menuBtn: $("menuBtn"),
+  drawer: $("sidebar") || $("drawer"),
+  backdrop: $("drawerBackdrop") || $("backdrop"),
+  menuBtn: $("toggleSidebarBtn") || $("menuBtn"),
   closeDrawerBtn: $("closeDrawerBtn"),
   newChatBtn: $("newChatBtn"),
-  sessionSearch: $("sessionSearch") || $("searchInput"),
-  sessionList: $("sessionList") || $("historyList"),
+  sessionSearch: $("historySearch") || $("sessionSearch"),
+  chatSearch: $("searchBox"),
+  sessionList: $("sessionList"),
+  clearBtn: $("clearBtn"),
+  expPdf: $("expPdf"),
+  expTxt: $("expTxt"),
   exportMdBtn: $("exportMdBtn"),
   exportJsonBtn: $("exportJsonBtn"),
+  expCsv: $("expCsv"),
 
-  chatScroll: $("chatScroll") || $("chat"),
+  chatScroll: $("chatScroll"),
   welcome: $("welcome"),
-  promptInput: $("promptInput") || $("prompt"),
+  modeChatBtn: $("modeChatBtn"),
+  modeTaskBtn: $("modeTaskBtn"),
+  status: $("status"),
+  statusActionBtn: $("statusActionBtn"),
+  promptInput: $("promptInput"),
   sendBtn: $("sendBtn"),
+  micBtn: $("micBtn"),
+  aiMode: $("aiMode"),
   attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"),
   fileInput: $("fileInput"),
-  chips: $("chips"),
+  chips: $("activeChips") || $("chips"),
 
-  toolsBtn: $("toolsBtn") || $("moreBtn") || $("menuMoreBtn"),
-  toolsMenu: $("toolsMenu") || $("moreMenu"),
+  toolsBtn: $("toolsBtn"),
+  toolsMenu: $("toolsMenu"),
+  menuUploadBtn: $("menuUploadBtn"),
   webSearchToggle: $("webSearchToggle"),
   personalToggle: $("personalToggle"),
 
   liveToggleBtn: $("liveToggleBtn"),
   stopVoiceBtn: $("stopVoiceBtn"),
-  voiceStatus: $("voiceStatus"),
-  voiceMenuBtn: $("voiceMenuBtn") || $("voiceMoreBtn"),
+  voiceStatus: $("liveStatus") || $("voiceStatus"),
+  voiceMenuBtn: $("voiceMenuBtn"),
   voicePopover: $("voicePopover"),
   autoSpeakToggle: $("autoSpeakToggle"),
   voiceLangSelect: $("voiceLangSelect"),
@@ -103,6 +115,7 @@ const dom = {
 
 const state = {
   mode: "login", // "login" | "register"
+  uiMode: "chat", // "chat" | "task"
   token: localStorage.getItem(STORAGE_KEYS.token) || "",
   user: JSON.parse(localStorage.getItem(STORAGE_KEYS.user) || "null"),
   sessions: loadSessions(),
@@ -131,13 +144,13 @@ function saveSessions() {
 function loadVoicePrefs() {
   try {
     return {
-      autoSpeak: false,
+      autoSpeak: true,
       lang: "en-US",
       rate: 1.0,
       ...(JSON.parse(localStorage.getItem(STORAGE_KEYS.voicePrefs) || "{}") || {}),
     };
   } catch {
-    return { autoSpeak: false, lang: "en-US", rate: 1.0 };
+    return { autoSpeak: true, lang: "en-US", rate: 1.0 };
   }
 }
 
@@ -162,6 +175,10 @@ function getActiveSession() {
   return s;
 }
 
+function setStatus(msg) {
+  if (dom.status) dom.status.textContent = msg || "Ready.";
+}
+
 function setAuthError(msg) {
   if (dom.authError) dom.authError.textContent = msg || "";
 }
@@ -178,6 +195,18 @@ function setAuthMode(nextMode) {
     dom.authSubmitBtn.textContent = state.mode === "register" ? "Register" : "Login";
   }
   setAuthError("");
+}
+
+function setUiMode(nextMode) {
+  state.uiMode = nextMode === "task" ? "task" : "chat";
+  dom.modeChatBtn?.classList.toggle("active", state.uiMode === "chat");
+  dom.modeTaskBtn?.classList.toggle("active", state.uiMode === "task");
+  if (dom.promptInput) {
+    dom.promptInput.placeholder =
+      state.uiMode === "task"
+        ? "Describe a structured task, checklist, or export..."
+        : "Ask Gezehegn AI anything...";
+  }
 }
 
 function isAdminUser(user) {
@@ -322,6 +351,22 @@ function signOut() {
   syncVisibility();
 }
 
+function createNewSession() {
+  const s = {
+    id: `s_${Date.now()}`,
+    title: "New chat",
+    updatedAt: new Date().toISOString(),
+    messages: [],
+  };
+  state.sessions.unshift(s);
+  state.activeSessionId = s.id;
+  saveSessions();
+  renderSessions();
+  renderChat();
+  closeDrawer();
+  setStatus("Ready.");
+}
+
 function renderSessions() {
   if (!dom.sessionList) return;
   const q = (dom.sessionSearch?.value || "").trim().toLowerCase();
@@ -370,7 +415,12 @@ function renderSessions() {
 function renderChat() {
   if (!dom.chatScroll) return;
   const session = getActiveSession();
-  const hasMsgs = session.messages.length > 0;
+  const q = (dom.chatSearch?.value || "").trim().toLowerCase();
+  const messages = q
+    ? session.messages.filter((m) => (m.content || "").toLowerCase().includes(q))
+    : session.messages;
+
+  const hasMsgs = messages.length > 0;
   dom.welcome?.classList.toggle("hidden", hasMsgs);
 
   dom.chatScroll.innerHTML = "";
@@ -379,7 +429,7 @@ function renderChat() {
     return;
   }
 
-  for (const m of session.messages) {
+  for (const m of messages) {
     const bubble = document.createElement("div");
     bubble.className = `msg ${m.role === "user" ? "user" : "bot"}`;
 
@@ -437,6 +487,7 @@ async function sendMessage() {
 
   state.busy = true;
   if (dom.sendBtn) dom.sendBtn.disabled = true;
+  setStatus("Thinking...");
 
   try {
     const data = await apiFetch("/chat", {
@@ -447,8 +498,8 @@ async function sendMessage() {
         max_output_tokens: 4096,
         save_file: false,
         personal_mode: Boolean(dom.personalToggle?.checked),
-        mode: "general",
-        output_format: "text",
+        mode: dom.aiMode?.value || "general",
+        output_format: state.uiMode === "task" ? "task" : "text",
         skill_instruction: "",
         attachments: filesToSend,
         sources: [],
@@ -457,8 +508,10 @@ async function sendMessage() {
     const reply = data.reply || data.response || data.answer;
     assistantMsg.content =
       typeof reply === "string" ? reply : formatError(reply || data);
+    setStatus("Ready.");
   } catch (err) {
     assistantMsg.content = `Error: ${formatError(err)}`;
+    setStatus("Error.");
   } finally {
     state.busy = false;
     if (dom.sendBtn) dom.sendBtn.disabled = false;
@@ -483,20 +536,34 @@ function closeDrawer() {
 
 function exportSession(format) {
   const session = getActiveSession();
-  const content =
-    format === "json"
-      ? JSON.stringify(session, null, 2)
-      : session.messages
-          .map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`)
-          .join("\n\n---\n\n");
+  const baseName = (session.title || "chat").replace(/[^\w-]+/g, "_");
+  let content = "";
+  let mime = "text/plain;charset=utf-8";
 
-  const blob = new Blob([content], {
-    type: format === "json" ? "application/json" : "text/markdown;charset=utf-8",
-  });
+  if (format === "json") {
+    content = JSON.stringify(session, null, 2);
+    mime = "application/json";
+  } else if (format === "md") {
+    content = session.messages
+      .map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`)
+      .join("\n\n---\n\n");
+    mime = "text/markdown;charset=utf-8";
+  } else if (format === "csv") {
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    content = [
+      "role,content",
+      ...session.messages.map((m) => `${esc(m.role)},${esc(m.content)}`),
+    ].join("\n");
+    mime = "text/csv;charset=utf-8";
+  } else {
+    content = session.messages.map((m) => `${m.role}: ${m.content}`).join("\n\n");
+  }
+
+  const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${(session.title || "chat").replace(/[^\w-]+/g, "_")}.${format}`;
+  a.download = `${baseName}.${format}`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -522,6 +589,10 @@ function stopLiveVoice() {
     state.recognition?.stop();
   } catch {
     // ignore
+  }
+  if (dom.liveToggleBtn) {
+    dom.liveToggleBtn.textContent = "Live: Off";
+    dom.liveToggleBtn.setAttribute("aria-pressed", "false");
   }
   if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: idle";
 }
@@ -550,6 +621,10 @@ function toggleLiveVoice() {
   rec.onerror = () => stopLiveVoice();
   state.recognition = rec;
   state.liveActive = true;
+  if (dom.liveToggleBtn) {
+    dom.liveToggleBtn.textContent = "Live: On";
+    dom.liveToggleBtn.setAttribute("aria-pressed", "true");
+  }
   if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: listening...";
   rec.start();
 }
@@ -573,6 +648,10 @@ function bindEvents() {
   }
 
   dom.signOutBtn?.addEventListener("click", signOut);
+
+  dom.modeChatBtn?.addEventListener("click", () => setUiMode("chat"));
+  dom.modeTaskBtn?.addEventListener("click", () => setUiMode("task"));
+  dom.statusActionBtn?.addEventListener("click", createNewSession);
 
   dom.adminBtn?.addEventListener("click", async () => {
     dom.adminPanel?.classList.toggle("hidden");
@@ -605,27 +684,27 @@ function bindEvents() {
       !dom.voiceMenuBtn?.contains(target)
     ) {
       dom.voicePopover.classList.add("hidden");
+      dom.voiceMenuBtn?.setAttribute("aria-expanded", "false");
     }
   });
 
-  dom.newChatBtn?.addEventListener("click", () => {
-    const s = {
-      id: `s_${Date.now()}`,
-      title: "New chat",
-      updatedAt: new Date().toISOString(),
-      messages: [],
-    };
-    state.sessions.unshift(s);
-    state.activeSessionId = s.id;
+  dom.newChatBtn?.addEventListener("click", createNewSession);
+  dom.clearBtn?.addEventListener("click", () => {
+    const s = getActiveSession();
+    s.messages = [];
+    s.updatedAt = new Date().toISOString();
     saveSessions();
-    renderSessions();
     renderChat();
-    closeDrawer();
   });
 
   dom.sessionSearch?.addEventListener("input", renderSessions);
+  dom.chatSearch?.addEventListener("input", renderChat);
+
+  dom.expPdf?.addEventListener("click", () => window.print());
+  dom.expTxt?.addEventListener("click", () => exportSession("txt"));
   dom.exportMdBtn?.addEventListener("click", () => exportSession("md"));
   dom.exportJsonBtn?.addEventListener("click", () => exportSession("json"));
+  dom.expCsv?.addEventListener("click", () => exportSession("csv"));
 
   dom.sendBtn?.addEventListener("click", sendMessage);
   dom.promptInput?.addEventListener("keydown", (e) => {
@@ -647,10 +726,16 @@ function bindEvents() {
     e.stopPropagation();
     dom.toolsMenu?.classList.toggle("hidden");
   });
+  dom.menuUploadBtn?.addEventListener("click", () => {
+    dom.toolsMenu?.classList.add("hidden");
+    dom.fileInput?.click();
+  });
 
+  dom.micBtn?.addEventListener("click", toggleLiveVoice);
   dom.voiceMenuBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
-    dom.voicePopover?.classList.toggle("hidden");
+    const isHidden = dom.voicePopover?.classList.toggle("hidden");
+    dom.voiceMenuBtn?.setAttribute("aria-expanded", String(!isHidden));
   });
 
   dom.liveToggleBtn?.addEventListener("click", toggleLiveVoice);
@@ -686,16 +771,25 @@ async function refreshAdminUsers() {
     const users = Array.isArray(data) ? data : data.users || [];
     dom.adminUsersBody.innerHTML = users
       .map(
-        (u) =>
-          `<tr><td>${escapeHtml(u.id ?? "")}</td><td>${escapeHtml(u.email ?? "")}</td><td>${escapeHtml(u.role ?? "")}</td></tr>`
+        (u) => `<tr>
+          <td>${escapeHtml(u.id ?? "")}</td>
+          <td>${escapeHtml(u.email ?? "")}</td>
+          <td>${escapeHtml(u.role ?? "")}</td>
+          <td>${escapeHtml(String(u.is_active ?? u.active ?? ""))}</td>
+          <td>${escapeHtml(String(u.can_image ?? ""))}</td>
+          <td>${escapeHtml(String(u.chat_per_day ?? ""))}</td>
+          <td>${escapeHtml(String(u.img_per_day ?? ""))}</td>
+          <td>—</td>
+        </tr>`
       )
       .join("");
   } catch (err) {
-    dom.adminUsersBody.innerHTML = `<tr><td colspan="3">${escapeHtml(formatError(err) || "Failed to load users")}</td></tr>`;
+    dom.adminUsersBody.innerHTML = `<tr><td colspan="8">${escapeHtml(formatError(err) || "Failed to load users")}</td></tr>`;
   }
 }
 
 setAuthMode("login");
+setUiMode("chat");
 syncVisibility();
 bindEvents();
 renderSessions();
