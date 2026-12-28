@@ -133,7 +133,8 @@
     .chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 10px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
     .chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; }
     #prompt { width: 100%; border: 0; outline: none; font-size: 15px; color: #0f172a; background: transparent; padding: 4px 0 10px; }
-    .composer-foot { display: flex; align-items: center; gap: 8px; }
+    .composer-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .role-select { border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; outline: none; }
     .send-circle { margin-left: auto; border: 0; background: #0f172a; color: #ffffff; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
 
     .tools-menu { position: fixed; width: 270px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 6px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14); z-index: 60; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
@@ -251,12 +252,18 @@
           <div id="skillsSubmenu" class="skills-submenu hidden"></div>
         </div>
 
-        <input id="fileInput" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,image/png,image/jpeg,image/webp" hidden />
+        <input id="fileInput" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,.doc,.docx,.psd,.sav,.dta,.rds,.rdata,image/png,image/jpeg,image/webp" hidden />
         <input id="prompt" type="text" placeholder="Ask Gezehegn AI anything..." />
 
         <div class="composer-foot">
           <button id="toolsBtn" class="icon-btn" type="button" title="Tools">+</button>
           <button id="micBtn" class="icon-btn" type="button" title="Voice input">🎤</button>
+          <select id="aiMode" class="role-select" title="Assistant role">
+            <option value="general">General</option>
+            <option value="friend">Friend</option>
+            <option value="psychology">Psychology</option>
+            <option value="analyst">Data Analyst</option>
+          </select>
           <button id="sendBtn" class="send-circle" type="button">Send</button>
         </div>
       </div>
@@ -270,6 +277,8 @@
     const SESSIONS_KEY = "gezehegn_ai_sessions_v1";
     const PERSONAL_KEY = "gezehegn_personal_mode";
     const WEB_SEARCH_KEY = "gezehegn_web_search";
+    const ROLE_KEY = "gezehegn_ai_role";
+    const BINARY_UPLOAD_EXTS = new Set([".doc", ".docx", ".psd", ".sav", ".dta", ".rds", ".rdata"]);
 
     let authMode = "login";
     let currentUser = null;
@@ -317,9 +326,12 @@
     const modeChatBtn = document.getElementById("modeChatBtn");
     const modeTaskBtn = document.getElementById("modeTaskBtn");
     const micBtn = document.getElementById("micBtn");
+    const aiModeEl = document.getElementById("aiMode");
 
     personalToggle.checked = localStorage.getItem(PERSONAL_KEY) === "1";
     webSearchToggle.checked = localStorage.getItem(WEB_SEARCH_KEY) === "1";
+    aiModeEl.value = localStorage.getItem(ROLE_KEY) || "general";
+    aiModeEl.addEventListener("change", () => localStorage.setItem(ROLE_KEY, aiModeEl.value));
 
     function escapeHtml(value) {
       return String(value ?? "")
@@ -374,7 +386,10 @@
       const headers = { ...(options.headers || {}) };
       const token = getToken();
       if (token) headers.Authorization = `Bearer ${token}`;
-      if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+      const isFormData = options.body instanceof FormData;
+      if (options.body && !isFormData && !headers["Content-Type"]) {
+        headers["Content-Type"] = "application/json";
+      }
       const res = await fetch(`${BACKEND_URL}${path}`, { ...options, headers });
       if (res.status === 401) forceLogout("Unauthorized (401). Please sign in again.");
       return res;
@@ -469,7 +484,7 @@
     ];
 
     let state = loadState();
-    let pendingAttachments = [], pendingTextContext = [], pendingSources = [], activeSkill = null;
+    let pendingAttachments = [], pendingTextContext = [], pendingSources = [], pendingUploadedFiles = [], activeSkill = null;
 
     function createSession(messages = []) {
       const now = new Date().toISOString();
@@ -631,6 +646,7 @@
       pendingSources.forEach((src, i) => add(`Source: ${src}`, () => { pendingSources.splice(i, 1); renderChips(); }));
       pendingAttachments.forEach((a, i) => add(a.name, () => { pendingAttachments.splice(i, 1); renderChips(); }));
       pendingTextContext.forEach((f, i) => add(f.name, () => { pendingTextContext.splice(i, 1); renderChips(); }));
+      pendingUploadedFiles.forEach((u, i) => add(`Uploaded: ${u.original_name}`, () => { pendingUploadedFiles.splice(i, 1); renderChips(); }));
     }
 
     function positionToolsMenu() {
@@ -679,12 +695,36 @@
         renderChips();
       } catch {}
     });
+
     fileInput.addEventListener("change", async () => {
+      const binaryToUpload = [];
       for (const f of fileInput.files) {
-        if (f.type.startsWith("image/") || f.type === "application/pdf") {
+        const ext = f.name.includes(".") ? "." + f.name.split(".").pop().toLowerCase() : "";
+        if (BINARY_UPLOAD_EXTS.has(ext)) {
+          binaryToUpload.push(f);
+        } else if (f.type.startsWith("image/") || f.type === "application/pdf") {
           const dataUrl = await new Promise((r) => { const rd = new FileReader(); rd.onload = () => r(rd.result); rd.readAsDataURL(f); });
           pendingAttachments.push({ name: f.name, mime_type: f.type, data_base64: String(dataUrl).split(",")[1] });
-        } else pendingTextContext.push({ name: f.name, text: await f.text() });
+        } else {
+          pendingTextContext.push({ name: f.name, text: await f.text() });
+        }
+      }
+      if (binaryToUpload.length) {
+        statusEl.textContent = `Uploading ${binaryToUpload.length} file(s)...`;
+        try {
+          const fd = new FormData();
+          binaryToUpload.forEach((f) => fd.append("files", f));
+          const res = await apiFetch("/upload", { method: "POST", body: fd });
+          const data = await parseJsonOrText(res);
+          if (!res.ok) {
+            statusEl.textContent = `Upload failed (${res.status}): ${formatDetail(data.detail, res.status)}`;
+          } else {
+            (data.uploaded || []).forEach((item) => pendingUploadedFiles.push(item));
+            statusEl.textContent = `Uploaded ${binaryToUpload.length} file(s).`;
+          }
+        } catch (err) {
+          statusEl.textContent = `Upload error: ${sanitizeErrorText(err.message)}`;
+        }
       }
       fileInput.value = ""; renderChips();
     });
@@ -722,9 +762,13 @@
       if (!text) return;
       const taskPrefix = composerMode === "task" ? "Execute this as a structured step-by-step task:\n" : "";
       const extra = pendingTextContext.map((f) => `\n[Attached file: ${f.name}]\n${f.text}`).join("\n");
+      const uploadedNote = pendingUploadedFiles.length
+        ? `\n[Uploaded server files: ${pendingUploadedFiles.map((u) => u.original_name).join(", ")}]`
+        : "";
       const payload = {
-        prompt: taskPrefix + text + extra,
+        prompt: taskPrefix + text + extra + uploadedNote,
         model: ENGINE_PROFILE,
+        mode: aiModeEl.value || "general",
         personal_mode: personalToggle.checked,
         web_search: webSearchToggle.checked,
         skill_instruction: activeSkill ? activeSkill.instruction : null,
@@ -732,7 +776,7 @@
         sources: pendingSources
       };
       addMessage("user", text); const bot = addMessage("bot", "");
-      promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; renderChips(); sendBtn.disabled = true;
+      promptEl.value = ""; pendingAttachments = []; pendingTextContext = []; pendingSources = []; pendingUploadedFiles = []; renderChips(); sendBtn.disabled = true;
       try {
         const res = await apiFetch("/chat/stream", { method: "POST", body: JSON.stringify(payload) });
         if (res.ok && res.body) {
