@@ -138,7 +138,20 @@ const state = {
 };
 
 const saveSessions = () => {
-  if (!writeJson(KEYS.sessions, state.sessions)) setStatus("Storage full; changes may not persist.");
+  const slimSessions = state.sessions.map((s) => ({
+    ...s,
+    files: Array.isArray(s.files)
+      ? s.files.map(({ file_id, name, mime_type, size }) => ({
+          ...(file_id ? { file_id } : {}),
+          name,
+          mime_type,
+          size,
+        }))
+      : [],
+  }));
+  if (!writeJson(KEYS.sessions, slimSessions)) {
+    setStatus("Storage full; recent changes may not persist.");
+  }
   try { localStorage.setItem(KEYS.activeId, state.activeSessionId || ""); } catch {}
 };
 
@@ -397,34 +410,42 @@ async function handleFileSelection(files) {
   const batch = files.slice(0, remaining);
   state.readingFiles = true;
   let added = 0;
+  let lastError = "";
+
   try {
     for (const file of batch) {
-      if (file.size > LARGE_UPLOAD_THRESHOLD) {
-        setStatus(`Uploading ${file.name} (${added + 1}/${batch.length})...`);
-        const uploaded = await uploadLargeFile(file, (pct) => setStatus(`Uploading ${file.name} (${pct}%)...`));
-        s.files.push({
-          name: uploaded.name || file.name,
-          mime_type: uploaded.mime_type || file.type || "application/octet-stream",
-          size: uploaded.size ?? file.size,
-          file_id: uploaded.file_id,
-        });
-      } else {
-        const b64 = (await fileToDataUrl(file)).split(",")[1] || "";
-        if (!b64) { setStatus(`Could not encode ${file.name}.`); continue; }
-        s.files.push({
-          name: file.name,
-          mime_type: file.type || "application/octet-stream",
-          size: file.size || 0,
-          data_base64: b64,
-        });
+      try {
+        if (file.size > LARGE_UPLOAD_THRESHOLD) {
+          setStatus(`Uploading ${file.name} (${added + 1}/${batch.length})...`);
+          const uploaded = await uploadLargeFile(file, (pct) => setStatus(`Uploading ${file.name} (${pct}%)...`));
+          s.files.push({
+            name: uploaded.name || file.name,
+            mime_type: uploaded.mime_type || file.type || "application/octet-stream",
+            size: uploaded.size ?? file.size,
+            file_id: uploaded.file_id,
+          });
+        } else {
+          const b64 = (await fileToDataUrl(file)).split(",")[1] || "";
+          if (!b64) { lastError = `Could not encode ${file.name}.`; continue; }
+          s.files.push({
+            name: file.name,
+            mime_type: file.type || "application/octet-stream",
+            size: file.size || 0,
+            data_base64: b64,
+          });
+        }
+        added++;
+      } catch (err) {
+        lastError = `${file.name}: ${formatError(err)}`;
       }
-      added++;
     }
     saveSessions();
     renderChips();
-    if (added) setStatus(`${s.files.length} file(s) attached to this chat.`);
-  } catch (err) {
-    setStatus(formatError(err));
+    if (lastError) {
+      setStatus(added ? `Added ${added}; error on ${lastError}` : lastError);
+    } else if (added) {
+      setStatus(`${s.files.length} file(s) attached to this chat.`);
+    }
   } finally {
     state.readingFiles = false;
   }
