@@ -1,171 +1,539 @@
-import { BACKEND_URL, BINARY_UPLOAD_EXTS, ENGINE_PROFILE } from "./config.js";
-import { apiFetch, authApi, getToken, setToken } from "./api.js";
-import {
-  createSession,
-  deriveTitle,
-  exportSession,
-  getPrefs,
-  loadState,
-  saveState,
-} from "./state.js";
-import { createVoiceController } from "./voice.js";
-import { renderMessages, renderSessionList } from "./render.js";
+import { API_BASE } from "./config.js";
 
-const dom = {
-  sidebar: document.getElementById("sidebar"),
-  sessionList: document.getElementById("sessionList"),
-  chatScroll: document.getElementById("chatScroll"),
-  promptInput: document.getElementById("promptInput"),
-  sendBtn: document.getElementById("sendBtn"),
-  newChatBtn: document.getElementById("newChatBtn"),
-  micBtn: document.getElementById("micBtn"),
-  stopVoiceBtn: document.getElementById("stopVoiceBtn"),
-  liveStatus: document.getElementById("liveStatus"),
-  voicePopover: document.getElementById("voicePopover"),
-  voiceMenuBtn: document.getElementById("voiceMenuBtn"),
-  autoSpeakToggle: document.getElementById("autoSpeakToggle"),
-  voiceLangSelect: document.getElementById("voiceLangSelect"),
-  voiceRateInput: document.getElementById("voiceRateInput"),
-  fileInput: document.getElementById("fileInput"),
-  exportMdBtn: document.getElementById("exportMdBtn"),
-  exportJsonBtn: document.getElementById("exportJsonBtn"),
+const STORAGE_KEYS = {
+  token: "gezahegn_ai_token",
+  user: "gezahegn_ai_user",
+  sessions: "gezahegn_ai_sessions_v1",
+  activeId: "gezahegn_ai_active_session",
+  voicePrefs: "gezahegn_ai_voice_prefs",
 };
 
-let state = loadState();
-let prefs = getPrefs();
-let isStreaming = false;
-let currentUser = null;
+const DEFAULT_BASE =
+  (typeof API_BASE === "string" && API_BASE.trim()) ||
+  "https://gezahegn-ai-backend.onrender.com";
 
-const voice = createVoiceController({
-  onTranscript(text) {
-    if (!dom.promptInput) return;
-    dom.promptInput.value = dom.promptInput.value
-      ? `${dom.promptInput.value} ${text}`
-      : text;
-    sendMessage();
-  },
-  onStatusChange(status) {
-    if (!dom.liveStatus) return;
-    dom.liveStatus.textContent = `Voice: ${status}`;
-    dom.liveStatus.classList.toggle("active", status === "listening" || status === "speaking");
-  },
-});
+function $(id) {
+  return document.getElementById(id);
+}
+
+const dom = {
+  authGate: $("authGate"),
+  authForm: $("authForm"),
+  authTabLogin: $("authTabLogin") || $("loginTab"),
+  authTabRegister: $("authTabRegister") || $("registerTab"),
+  authEmail: $("authEmail") || $("emailInput"),
+  authPassword: $("authPassword") || $("passwordInput"),
+  authSubmitBtn: $("authSubmitBtn") || $("loginBtn"),
+  authError: $("authError") || $("authErr"),
+  serverStatus: $("serverStatus"),
+
+  appShell: $("appShell"),
+  userChip: $("userChip"),
+  adminBtn: $("adminBtn"),
+  adminPanel: $("adminPanel"),
+  refreshUsersBtn: $("refreshUsersBtn"),
+  adminUsersBody: $("adminUsersBody"),
+  signOutBtn: $("signOutBtn") || $("logoutBtn"),
+
+  drawer: $("drawer") || $("sidebar"),
+  backdrop: $("backdrop"),
+  menuBtn: $("menuBtn"),
+  closeDrawerBtn: $("closeDrawerBtn"),
+  newChatBtn: $("newChatBtn"),
+  sessionSearch: $("sessionSearch") || $("searchInput"),
+  sessionList: $("sessionList") || $("historyList"),
+  exportMdBtn: $("exportMdBtn"),
+  exportJsonBtn: $("exportJsonBtn"),
+
+  chatScroll: $("chatScroll") || $("chat"),
+  welcome: $("welcome"),
+  promptInput: $("promptInput") || $("prompt"),
+  sendBtn: $("sendBtn"),
+  fileInput: $("fileInput"),
+  chips: $("chips"),
+
+  toolsBtn: $("toolsBtn"),
+  toolsMenu: $("toolsMenu"),
+  webSearchToggle: $("webSearchToggle"),
+  personalToggle: $("personalToggle"),
+
+  liveToggleBtn: $("liveToggleBtn"),
+  stopVoiceBtn: $("stopVoiceBtn"),
+  voiceStatus: $("voiceStatus"),
+  voiceMenuBtn: $("voiceMenuBtn"),
+  voicePopover: $("voicePopover"),
+  autoSpeakToggle: $("autoSpeakToggle"),
+  voiceLangSelect: $("voiceLangSelect"),
+  voiceRateInput: $("voiceRateInput"),
+};
+
+const state = {
+  mode: "login", // "login" | "register"
+  token: localStorage.getItem(STORAGE_KEYS.token) || "",
+  user: JSON.parse(localStorage.getItem(STORAGE_KEYS.user) || "null"),
+  sessions: loadSessions(),
+  activeSessionId: localStorage.getItem(STORAGE_KEYS.activeId) || "",
+  attachments: [],
+  busy: false,
+  voicePrefs: loadVoicePrefs(),
+  recognition: null,
+  liveActive: false,
+};
+
+function loadSessions() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.sessions) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSessions() {
+  localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(state.sessions));
+  localStorage.setItem(STORAGE_KEYS.activeId, state.activeSessionId || "");
+}
+
+function loadVoicePrefs() {
+  try {
+    return {
+      autoSpeak: false,
+      lang: "en-US",
+      rate: 1.0,
+      ...(JSON.parse(localStorage.getItem(STORAGE_KEYS.voicePrefs) || "{}") || {}),
+    };
+  } catch {
+    return { autoSpeak: false, lang: "en-US", rate: 1.0 };
+  }
+}
+
+function saveVoicePrefs(patch) {
+  state.voicePrefs = { ...state.voicePrefs, ...patch };
+  localStorage.setItem(STORAGE_KEYS.voicePrefs, JSON.stringify(state.voicePrefs));
+}
 
 function getActiveSession() {
-  return (
-    state.sessions.find((s) => s.id === state.activeId) || state.sessions[0]
+  let s = state.sessions.find((x) => x.id === state.activeSessionId);
+  if (!s && state.sessions.length) s = state.sessions[0];
+  if (!s) {
+    s = {
+      id: `s_${Date.now()}`,
+      title: "New chat",
+      updatedAt: new Date().toISOString(),
+      messages: [],
+    };
+    state.sessions.unshift(s);
+  }
+  state.activeSessionId = s.id;
+  return s;
+}
+
+function setAuthError(msg) {
+  if (dom.authError) dom.authError.textContent = msg || "";
+}
+
+function setServerStatus(msg) {
+  if (dom.serverStatus) dom.serverStatus.textContent = msg || "";
+}
+
+function setAuthMode(nextMode) {
+  state.mode = nextMode === "register" ? "register" : "login";
+  dom.authTabLogin?.classList.toggle("active", state.mode === "login");
+  dom.authTabRegister?.classList.toggle("active", state.mode === "register");
+  if (dom.authSubmitBtn) {
+    dom.authSubmitBtn.textContent = state.mode === "register" ? "Register" : "Login";
+  }
+  setAuthError("");
+}
+
+function syncVisibility() {
+  const authed = Boolean(state.token);
+  dom.authGate?.classList.toggle("hidden", authed);
+  dom.appShell?.classList.toggle("hidden", !authed);
+
+  if (dom.userChip) {
+    dom.userChip.textContent = state.user?.email || (authed ? "Signed in" : "");
+  }
+  if (dom.adminBtn) {
+    const isAdmin = state.user?.role === "admin" || state.user?.is_admin === true;
+    dom.adminBtn.classList.toggle("hidden", !isAdmin);
+  }
+}
+
+async function apiFetch(path, { method = "GET", body = null, auth = true } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (auth && state.token) {
+    headers.Authorization = `Bearer ${state.token}`;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+
+  try {
+    const res = await fetch(`${DEFAULT_BASE.replace(/\/+$/, "")}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : null,
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.detail || data.message || `Request failed (${res.status})`);
+    }
+    return data;
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Server timed out (Render may still be waking up). Try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkServerHealth() {
+  setServerStatus("Checking server status...");
+  try {
+    const res = await fetch(`${DEFAULT_BASE.replace(/\/+$/, "")}/health`, {
+      method: "GET",
+    });
+    setServerStatus(res.ok ? "Server online" : `Server status: ${res.status}`);
+  } catch {
+    setServerStatus("Server waking or unreachable");
+  }
+}
+
+async function handleAuthSubmit(e) {
+  if (e) e.preventDefault();
+  setAuthError("");
+
+  const email = dom.authEmail?.value?.trim() || "";
+  const password = dom.authPassword?.value || "";
+
+  if (!email || !password) {
+    setAuthError("Please enter both email and password.");
+    return;
+  }
+
+  if (dom.authSubmitBtn) dom.authSubmitBtn.disabled = true;
+  try {
+    const endpoint = state.mode === "register" ? "/auth/register" : "/auth/login";
+    const data = await apiFetch(endpoint, {
+      method: "POST",
+      body: { email, password },
+      auth: false,
+    });
+
+    const token = data.access_token || data.token || "";
+    if (!token) {
+      throw new Error("No token returned by server.");
+    }
+
+    state.token = token;
+    state.user = data.user || { email };
+    localStorage.setItem(STORAGE_KEYS.token, state.token);
+    localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(state.user));
+
+    syncVisibility();
+    renderSessions();
+    renderChat();
+  } catch (err) {
+    setAuthError(err?.message || "Authentication failed.");
+  } finally {
+    if (dom.authSubmitBtn) dom.authSubmitBtn.disabled = false;
+  }
+}
+
+function signOut() {
+  stopSpeaking();
+  stopLiveVoice();
+  state.token = "";
+  state.user = null;
+  localStorage.removeItem(STORAGE_KEYS.token);
+  localStorage.removeItem(STORAGE_KEYS.user);
+  dom.adminPanel?.classList.add("hidden");
+  syncVisibility();
+}
+
+function renderSessions() {
+  if (!dom.sessionList) return;
+  const q = (dom.sessionSearch?.value || "").trim().toLowerCase();
+  const list = state.sessions.filter((s) =>
+    !q ? true : (s.title || "").toLowerCase().includes(q)
   );
+
+  dom.sessionList.innerHTML = "";
+  for (const s of list) {
+    const row = document.createElement("div");
+    row.className = `hist-item${s.id === state.activeSessionId ? " active" : ""}`;
+
+    const main = document.createElement("div");
+    main.className = "hist-main";
+    main.innerHTML = `<div class="hist-title">${escapeHtml(s.title || "Chat")}</div>
+      <div class="hist-date">${new Date(s.updatedAt || Date.now()).toLocaleString()}</div>`;
+    main.addEventListener("click", () => {
+      state.activeSessionId = s.id;
+      saveSessions();
+      renderSessions();
+      renderChat();
+      closeDrawer();
+    });
+
+    const del = document.createElement("button");
+    del.className = "hist-del";
+    del.type = "button";
+    del.textContent = "✕";
+    del.title = "Delete chat";
+    del.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      state.sessions = state.sessions.filter((x) => x.id !== s.id);
+      if (state.activeSessionId === s.id) {
+        state.activeSessionId = state.sessions[0]?.id || "";
+      }
+      saveSessions();
+      renderSessions();
+      renderChat();
+    });
+
+    row.append(main, del);
+    dom.sessionList.appendChild(row);
+  }
 }
 
-function syncUi() {
-  const active = getActiveSession();
-  renderSessionList(dom.sessionList, state.sessions, active?.id, (id) => {
-    state.activeId = id;
-    saveState(state);
-    syncUi();
-  });
-  renderMessages(dom.chatScroll, active?.messages || [], (text) => {
-    voice.speak(text);
-  });
+function renderChat() {
+  if (!dom.chatScroll) return;
+  const session = getActiveSession();
+  const hasMsgs = session.messages.length > 0;
+  dom.welcome?.classList.toggle("hidden", hasMsgs);
+
+  dom.chatScroll.innerHTML = "";
+  if (!hasMsgs && dom.welcome) {
+    dom.chatScroll.appendChild(dom.welcome);
+    return;
+  }
+
+  for (const m of session.messages) {
+    const bubble = document.createElement("div");
+    bubble.className = `msg ${m.role === "user" ? "user" : "bot"}`;
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = m.role === "user" ? "You" : "Gezehegn AI";
+
+    const body = document.createElement("div");
+    body.className = "body";
+    body.textContent = m.content || "";
+
+    bubble.append(meta, body);
+    dom.chatScroll.appendChild(bubble);
+  }
+  dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
 }
 
-function startNewChat() {
-  const session = createSession();
-  state.sessions.unshift(session);
-  state.activeId = session.id;
-  saveState(state);
-  syncUi();
+function renderChips() {
+  if (!dom.chips) return;
+  dom.chips.innerHTML = "";
+  state.attachments.forEach((file, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.innerHTML = `${escapeHtml(file.name)} <button type="button" aria-label="Remove">×</button>`;
+    chip.querySelector("button")?.addEventListener("click", () => {
+      state.attachments.splice(idx, 1);
+      renderChips();
+    });
+    dom.chips.appendChild(chip);
+  });
 }
 
 async function sendMessage() {
-  const text = dom.promptInput?.value?.trim();
-  if (!text || isStreaming) return;
+  if (state.busy) return;
+  const text = (dom.promptInput?.value || "").trim();
+  if (!text && !state.attachments.length) return;
 
   const session = getActiveSession();
-  session.messages.push({ role: "user", content: text });
-  if (session.title === "New chat") {
-    session.title = deriveTitle(session.messages);
+  if (!session.messages.length && text) {
+    session.title = text.slice(0, 48);
   }
-  const assistantMsg = { role: "assistant", content: "" };
+
+  session.messages.push({ role: "user", content: text || "[Attachment]" });
+  const assistantMsg = { role: "assistant", content: "Thinking..." };
   session.messages.push(assistantMsg);
+  session.updatedAt = new Date().toISOString();
+  saveSessions();
 
-  dom.promptInput.value = "";
-  saveState(state);
-  syncUi();
+  if (dom.promptInput) dom.promptInput.value = "";
+  const filesToSend = state.attachments.map((f) => f.name);
+  state.attachments = [];
+  renderChips();
+  renderSessions();
+  renderChat();
 
-  isStreaming = true;
+  state.busy = true;
+  if (dom.sendBtn) dom.sendBtn.disabled = true;
+
   try {
-    const payload = {
-      profile: ENGINE_PROFILE,
-      personal_mode: prefs.personalMode,
-      web_search: prefs.webSearch,
-      role: prefs.role,
-      messages: session.messages.slice(0, -1),
-    };
-
-    const res = await fetch(`${BACKEND_URL}/chat/stream`, {
+    const data = await apiFetch("/chat", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
+      body: {
+        message: text,
+        attachments: filesToSend,
+        web_search: Boolean(dom.webSearchToggle?.checked),
+        personal_intelligence: Boolean(dom.personalToggle?.checked),
       },
-      body: JSON.stringify(payload),
     });
-
-    if (!res.ok || !res.body) {
-      const fallback = await apiFetch("/chat", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      assistantMsg.content = fallback?.reply || fallback?.response || String(fallback || "");
-    } else {
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        assistantMsg.content += decoder.decode(value, { stream: true });
-        syncUi();
-      }
-    }
-
-    saveState(state);
-    syncUi();
-    voice.speak(assistantMsg.content);
+    assistantMsg.content = data.reply || data.response || data.answer || JSON.stringify(data);
   } catch (err) {
-    assistantMsg.content = `Error: ${err?.message || "Failed to reach backend."}`;
-    saveState(state);
-    syncUi();
+    assistantMsg.content = `Error: ${err?.message || "Failed to get response."}`;
   } finally {
-    isStreaming = false;
+    state.busy = false;
+    if (dom.sendBtn) dom.sendBtn.disabled = false;
+    session.updatedAt = new Date().toISOString();
+    saveSessions();
+    renderChat();
+    if (state.voicePrefs.autoSpeak && assistantMsg.content) {
+      speakText(assistantMsg.content);
+    }
   }
 }
 
-function handleFiles(files) {
-  if (!files?.length || !dom.promptInput) return;
-  const names = [];
-  for (const file of files) {
-    const lower = file.name.toLowerCase();
-    const isBinary = [...BINARY_UPLOAD_EXTS].some((ext) => lower.endsWith(ext));
-    names.push(isBinary ? `${file.name} (binary)` : file.name);
-  }
-  dom.promptInput.value = `${dom.promptInput.value}\n[Attached: ${names.join(", ")}]`.trim();
+function openDrawer() {
+  dom.drawer?.classList.add("open");
+  dom.backdrop?.classList.remove("hidden");
 }
 
-async function initAuth() {
-  if (!getToken()) return;
+function closeDrawer() {
+  dom.drawer?.classList.remove("open");
+  dom.backdrop?.classList.add("hidden");
+}
+
+function exportSession(format) {
+  const session = getActiveSession();
+  const content =
+    format === "json"
+      ? JSON.stringify(session, null, 2)
+      : session.messages
+          .map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`)
+          .join("\n\n---\n\n");
+
+  const blob = new Blob([content], {
+    type: format === "json" ? "application/json" : "text/markdown;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${(session.title || "chat").replace(/[^\w-]+/g, "_")}.${format}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function speakText(text) {
+  if (!("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = state.voicePrefs.lang || "en-US";
+  utter.rate = Number(state.voicePrefs.rate) || 1.0;
+  window.speechSynthesis.speak(utter);
+}
+
+function stopSpeaking() {
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function stopLiveVoice() {
+  state.liveActive = false;
   try {
-    currentUser = await authApi.me();
+    state.recognition?.stop();
   } catch {
-    setToken("");
-    currentUser = null;
+    // ignore
   }
+  if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: idle";
+}
+
+function toggleLiveVoice() {
+  if (state.liveActive) {
+    stopLiveVoice();
+    return;
+  }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: unsupported browser";
+    return;
+  }
+  const rec = new SR();
+  rec.lang = state.voicePrefs.lang || "en-US";
+  rec.interimResults = false;
+  rec.onresult = (ev) => {
+    const transcript = ev.results?.[0]?.[0]?.transcript || "";
+    if (transcript && dom.promptInput) {
+      dom.promptInput.value = transcript;
+      sendMessage();
+    }
+  };
+  rec.onend = () => stopLiveVoice();
+  rec.onerror = () => stopLiveVoice();
+  state.recognition = rec;
+  state.liveActive = true;
+  if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: listening...";
+  rec.start();
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function bindEvents() {
-  dom.sendBtn?.addEventListener("click", sendMessage);
-  dom.newChatBtn?.addEventListener("click", startNewChat);
+  dom.authTabLogin?.addEventListener("click", () => setAuthMode("login"));
+  dom.authTabRegister?.addEventListener("click", () => setAuthMode("register"));
 
+  if (dom.authForm) {
+    dom.authForm.addEventListener("submit", handleAuthSubmit);
+  } else {
+    dom.authSubmitBtn?.addEventListener("click", handleAuthSubmit);
+  }
+
+  dom.signOutBtn?.addEventListener("click", signOut);
+
+  dom.adminBtn?.addEventListener("click", async () => {
+    dom.adminPanel?.classList.toggle("hidden");
+    if (!dom.adminPanel?.classList.contains("hidden")) {
+      await refreshAdminUsers();
+    }
+  });
+  dom.refreshUsersBtn?.addEventListener("click", refreshAdminUsers);
+
+  dom.menuBtn?.addEventListener("click", openDrawer);
+  dom.closeDrawerBtn?.addEventListener("click", closeDrawer);
+  dom.backdrop?.addEventListener("click", () => {
+    closeDrawer();
+    dom.toolsMenu?.classList.add("hidden");
+    dom.voicePopover?.classList.add("hidden");
+  });
+
+  dom.newChatBtn?.addEventListener("click", () => {
+    const s = {
+      id: `s_${Date.now()}`,
+      title: "New chat",
+      updatedAt: new Date().toISOString(),
+      messages: [],
+    };
+    state.sessions.unshift(s);
+    state.activeSessionId = s.id;
+    saveSessions();
+    renderSessions();
+    renderChat();
+    closeDrawer();
+  });
+
+  dom.sessionSearch?.addEventListener("input", renderSessions);
+  dom.exportMdBtn?.addEventListener("click", () => exportSession("md"));
+  dom.exportJsonBtn?.addEventListener("click", () => exportSession("json"));
+
+  dom.sendBtn?.addEventListener("click", sendMessage);
   dom.promptInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -173,44 +541,68 @@ function bindEvents() {
     }
   });
 
-  dom.micBtn?.addEventListener("click", () => {
-    if (voice.isListening()) voice.stopListening();
-    else voice.startListening();
+  dom.fileInput?.addEventListener("change", (e) => {
+    const files = Array.from(e.target.files || []);
+    state.attachments.push(...files);
+    renderChips();
+    e.target.value = "";
   });
 
+  dom.toolsBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dom.toolsMenu?.classList.toggle("hidden");
+  });
+
+  dom.voiceMenuBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dom.voicePopover?.classList.toggle("hidden");
+  });
+
+  dom.liveToggleBtn?.addEventListener("click", toggleLiveVoice);
   dom.stopVoiceBtn?.addEventListener("click", () => {
-    voice.stopListening();
-    voice.stopSpeaking();
+    stopSpeaking();
+    stopLiveVoice();
   });
-
-  voice.bindPopover(dom.voicePopover, dom.voiceMenuBtn);
 
   if (dom.autoSpeakToggle) {
-    dom.autoSpeakToggle.checked = prefs.voice.autoSpeak;
-    dom.autoSpeakToggle.addEventListener("change", () => {
-      voice.updatePrefs({ autoSpeak: dom.autoSpeakToggle.checked });
-    });
+    dom.autoSpeakToggle.checked = Boolean(state.voicePrefs.autoSpeak);
+    dom.autoSpeakToggle.addEventListener("change", () =>
+      saveVoicePrefs({ autoSpeak: dom.autoSpeakToggle.checked })
+    );
   }
-
   if (dom.voiceLangSelect) {
-    dom.voiceLangSelect.value = prefs.voice.lang;
-    dom.voiceLangSelect.addEventListener("change", () => {
-      voice.updatePrefs({ lang: dom.voiceLangSelect.value });
-    });
+    dom.voiceLangSelect.value = state.voicePrefs.lang || "en-US";
+    dom.voiceLangSelect.addEventListener("change", () =>
+      saveVoicePrefs({ lang: dom.voiceLangSelect.value })
+    );
   }
-
   if (dom.voiceRateInput) {
-    dom.voiceRateInput.value = String(prefs.voice.rate);
-    dom.voiceRateInput.addEventListener("change", () => {
-      voice.updatePrefs({ rate: Number(dom.voiceRateInput.value) || 1.0 });
-    });
+    dom.voiceRateInput.value = String(state.voicePrefs.rate || 1.0);
+    dom.voiceRateInput.addEventListener("change", () =>
+      saveVoicePrefs({ rate: Number(dom.voiceRateInput.value) || 1.0 })
+    );
   }
-
-  dom.fileInput?.addEventListener("change", (e) => handleFiles(e.target.files));
-  dom.exportMdBtn?.addEventListener("click", () => exportSession(getActiveSession(), "md"));
-  dom.exportJsonBtn?.addEventListener("click", () => exportSession(getActiveSession(), "json"));
 }
 
+async function refreshAdminUsers() {
+  if (!dom.adminUsersBody) return;
+  try {
+    const data = await apiFetch("/admin/users");
+    const users = Array.isArray(data) ? data : data.users || [];
+    dom.adminUsersBody.innerHTML = users
+      .map(
+        (u) =>
+          `<tr><td>${escapeHtml(u.id ?? "")}</td><td>${escapeHtml(u.email ?? "")}</td><td>${escapeHtml(u.role ?? "")}</td></tr>`
+      )
+      .join("");
+  } catch (err) {
+    dom.adminUsersBody.innerHTML = `<tr><td colspan="3">${escapeHtml(err?.message || "Failed to load users")}</td></tr>`;
+  }
+}
+
+setAuthMode("login");
+syncVisibility();
 bindEvents();
-syncUi();
-initAuth();
+renderSessions();
+renderChat();
+checkServerHealth();
