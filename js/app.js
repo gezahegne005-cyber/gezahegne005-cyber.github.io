@@ -17,7 +17,10 @@ const BASE_URL = (
 
 const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /files/upload
 const MAX_FILES_PER_CHAT = 50;
+const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const $ = (id) => document.getElementById(id);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const formatError = (err) => {
   if (!err) return "Unknown error";
@@ -64,10 +67,14 @@ function renderMessageBody(container, message) {
   }
 
   const normalized = normalizeMarkdown(raw);
-  if (window.marked && window.DOMPurify) {
-    const html = window.marked.parse(normalized, { breaks: true, gfm: true });
-    container.innerHTML = window.DOMPurify.sanitize(html);
-  } else {
+  try {
+    if (window.marked && window.DOMPurify) {
+      const html = window.marked.parse(normalized, { breaks: true, gfm: true });
+      container.innerHTML = window.DOMPurify.sanitize(html);
+    } else {
+      container.textContent = normalized;
+    }
+  } catch {
     container.textContent = normalized;
   }
 
@@ -208,34 +215,52 @@ const syncVisibility = () => {
   dom.adminBtn?.classList.toggle("hidden", !isAdminUser(state.user));
 };
 
-async function apiFetch(path, { method = "GET", body = null, auth = true } = {}) {
+async function apiFetch(path, { method = "GET", body = null, auth = true, retries = 2 } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (auth && state.token) headers.Authorization = `Bearer ${state.token}`;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000);
-  try {
-    const res = await fetch(`${BASE_URL}${path}`, {
-      method,
-      headers,
-      body: body ? JSON.stringify(body) : null,
-      signal: ctrl.signal,
-    });
-    const text = await res.text().catch(() => "");
-    let data = {};
-    if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
-    if (!res.ok) throw new Error(formatError(data) || `Request failed (${res.status})`);
-    return data;
-  } catch (err) {
-    throw new Error(err?.name === "AbortError" ? "Server timed out (Render waking). Try again." : formatError(err));
-  } finally {
-    clearTimeout(timer);
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      const res = await fetch(`${BASE_URL}${path}`, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : null,
+        signal: ctrl.signal,
+      });
+      const text = await res.text().catch(() => "");
+      let data = {};
+      if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
+      if (!res.ok) {
+        const msg = formatError(data) || `Request failed (${res.status})`;
+        const reqId = data?.request_id ? ` [req: ${data.request_id}]` : "";
+        if (attempt < retries && RETRYABLE_STATUSES.has(res.status) && method === "GET") {
+          await sleep(600 * (attempt + 1));
+          continue;
+        }
+        throw new Error(`${msg}${reqId}`);
+      }
+      return data;
+    } catch (err) {
+      const isAbort = err?.name === "AbortError";
+      const isNetwork = err instanceof TypeError;
+      if (attempt < retries && (isAbort || isNetwork)) {
+        await sleep(700 * (attempt + 1));
+        continue;
+      }
+      console.error(`[apiFetch ${method} ${path}]`, err);
+      throw new Error(isAbort ? "Server timed out (Render waking). Try again." : formatError(err));
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
 const syncCurrentUser = async () => {
   if (!state.token) return;
   try {
-    const me = await apiFetch("/auth/me");
+    const me = await apiFetch("/auth/me", { retries: 1 });
     if (me && typeof me === "object") {
       state.user = { ...(state.user || {}), ...(me.user || me) };
       writeJson(KEYS.user, state.user);
@@ -248,7 +273,12 @@ const checkServerHealth = async () => {
   setServerStatus("Checking server status...");
   try {
     const res = await fetch(`${BASE_URL}/health`);
-    setServerStatus(res.ok ? "Server online" : `Server status: ${res.status}`);
+    if (res.ok) return setServerStatus("Server online");
+    if (res.status === 404) {
+      const fallback = await fetch(`${BASE_URL}/docs`);
+      if (fallback.ok) return setServerStatus("Server online (add /health route)");
+    }
+    setServerStatus(`Server status: ${res.status}`);
   } catch {
     setServerStatus("Server waking or unreachable");
   }
@@ -264,7 +294,7 @@ async function handleAuthSubmit(e) {
   if (dom.authSubmitBtn) dom.authSubmitBtn.disabled = true;
   try {
     const data = await apiFetch(state.mode === "register" ? "/auth/register" : "/auth/login", {
-      method: "POST", body: { email, password }, auth: false,
+      method: "POST", body: { email, password }, auth: false, retries: 1,
     });
     const token = data.access_token || data.token || "";
     if (!token) throw new Error("No token returned by server.");
@@ -413,6 +443,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
       .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
     const data = await apiFetch("/chat", {
       method: "POST",
+      retries: 0,
       body: {
         prompt: promptText,
         model: "gemini-3.5-flash-lite",
@@ -580,7 +611,7 @@ const fileToDataUrl = (file) =>
     r.readAsDataURL(file);
   });
 
-function uploadLargeFile(file, onProgress) {
+function uploadLargeFileOnce(file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${BASE_URL}/files/upload`);
@@ -593,9 +624,15 @@ function uploadLargeFile(file, onProgress) {
       try {
         const data = JSON.parse(xhr.responseText || "{}");
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-        else reject(new Error(formatError(data) || `Upload failed (${xhr.status})`));
+        else {
+          const err = new Error(formatError(data) || `Upload failed (${xhr.status})`);
+          err.status = xhr.status;
+          reject(err);
+        }
       } catch {
-        reject(new Error(`Upload failed (${xhr.status})`));
+        const err = new Error(`Upload failed (${xhr.status})`);
+        err.status = xhr.status;
+        reject(err);
       }
     };
     xhr.onerror = () => reject(new Error("Network error during file upload."));
@@ -606,13 +643,29 @@ function uploadLargeFile(file, onProgress) {
   });
 }
 
+async function uploadLargeFile(file, onProgress, retries = 1) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await uploadLargeFileOnce(file, onProgress);
+    } catch (err) {
+      const retryable = !err?.status || RETRYABLE_STATUSES.has(err.status);
+      if (attempt < retries && retryable) {
+        await sleep(800 * (attempt + 1));
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
 async function handleFileSelection(files) {
   if (state.readingFiles) return;
   const s = getActiveSession();
+  const list = Array.from(files || []);
   const remaining = MAX_FILES_PER_CHAT - s.files.length;
   if (remaining <= 0) return setStatus(`Limit reached (${MAX_FILES_PER_CHAT} files per chat).`);
 
-  const batch = files.slice(0, remaining);
+  const batch = list.slice(0, remaining);
   state.readingFiles = true;
   let added = 0;
   let lastError = "";
@@ -641,6 +694,7 @@ async function handleFileSelection(files) {
         }
         added++;
       } catch (err) {
+        console.error(`[upload ${file.name}]`, err);
         lastError = `${file.name}: ${formatError(err)}`;
       }
     }
@@ -670,6 +724,7 @@ async function sendMessage() {
   s.updatedAt = new Date().toISOString();
   saveSessions();
 
+  const prevPrompt = dom.promptInput ? dom.promptInput.value : "";
   if (dom.promptInput) dom.promptInput.value = "";
   const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
   const attachments = s.files
@@ -683,6 +738,7 @@ async function sendMessage() {
   try {
     const data = await apiFetch("/chat", {
       method: "POST",
+      retries: 0,
       body: {
         prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
         model: "gemini-3.5-flash-lite",
@@ -702,6 +758,7 @@ async function sendMessage() {
     bot.content = typeof reply === "string" ? reply : formatError(reply || data);
     setStatus("Ready.");
   } catch (err) {
+    if (dom.promptInput && !dom.promptInput.value) dom.promptInput.value = prevPrompt;
     bot.content = `Error: ${formatError(err)}`;
     setStatus("Error.");
   } finally {
@@ -786,6 +843,7 @@ async function refreshAdminUsers() {
         try {
           await apiFetch(`/admin/users/${encodeURIComponent(id)}`, {
             method: "PATCH",
+            retries: 0,
             body: {
               role: tr.querySelector(".adm-role")?.value?.trim() || "user",
               is_active: Boolean(tr.querySelector(".adm-active")?.checked),
