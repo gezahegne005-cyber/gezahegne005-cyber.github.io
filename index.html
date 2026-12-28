@@ -66,6 +66,7 @@
     .pill-btn { border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
     .pill-btn:hover { background: #f8fafc; }
     .pill-btn.danger { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
+    .pill-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
 
     /* Slide-over History Drawer */
     .backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.25); z-index: 35; }
@@ -137,10 +138,9 @@
     .role-select { border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; outline: none; }
     .send-circle { margin-left: auto; border: 0; background: #0f172a; color: #ffffff; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
 
-    /* Live Voice Controls */
+    /* Compact Live Voice Bar + ⋯ Popover */
     .live-voice-bar {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       gap: 8px;
       padding: 6px 10px;
@@ -150,10 +150,25 @@
       background: #f8fafc;
       font-size: 12px;
     }
-    .live-field { display: inline-flex; align-items: center; gap: 4px; color: #334155; font-weight: 600; }
+    .live-more-wrap { position: relative; margin-left: auto; }
+    .live-popover {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 8px);
+      width: 244px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 10px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .live-field { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: #334155; font-weight: 600; }
     .live-field select { border: 1px solid #cbd5e1; border-radius: 999px; background: #ffffff; padding: 3px 8px; font-size: 12px; }
-    .live-status { margin-left: auto; color: #475569; font-weight: 600; }
-    .pill-btn.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+    .live-status { color: #475569; font-weight: 600; font-size: 11px; }
 
     .tools-menu { position: fixed; width: 270px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 6px; box-shadow: 0 14px 32px rgba(15, 23, 42, 0.14); z-index: 60; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
     .menu-item { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; color: #0f172a; padding: 9px 10px; border-radius: 10px; font-size: 13px; text-align: left; cursor: pointer; }
@@ -251,21 +266,29 @@
 
         <div id="liveVoiceBar" class="live-voice-bar" role="region" aria-label="Live voice controls">
           <button id="liveToggleBtn" class="pill-btn" type="button" aria-pressed="false">Live: Off</button>
-          <label class="live-field">
-            <span>Lang</span>
-            <select id="liveLangSelect" aria-label="Voice language">
-              <option value="en-US" selected>English</option>
-              <option value="am-ET">Amharic</option>
-            </select>
-          </label>
-          <label class="live-field">
-            <span>Speed</span>
-            <input id="liveRateSlider" type="range" min="0.7" max="1.4" step="0.1" value="1.0" aria-label="Voice speed" style="width:68px" />
-            <span id="liveRateValue">1.0x</span>
-          </label>
-          <button id="liveAutoSpeakBtn" class="pill-btn active" type="button" aria-pressed="true">Auto-speak: On</button>
-          <button id="liveStopBtn" class="pill-btn" type="button">Stop audio</button>
-          <span id="liveStatus" class="live-status" aria-live="polite">Idle</span>
+
+          <div class="live-more-wrap">
+            <button id="liveMoreBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="livePopover" title="More voice options">⋯</button>
+            <div id="livePopover" class="live-popover hidden" role="group" aria-label="Voice settings">
+              <label class="live-field">
+                <span>Lang</span>
+                <select id="liveLangSelect" aria-label="Voice language">
+                  <option value="en-US" selected>English</option>
+                  <option value="am-ET">Amharic</option>
+                </select>
+              </label>
+
+              <label class="live-field">
+                <span>Speed</span>
+                <input id="liveRateSlider" type="range" min="0.7" max="1.4" step="0.1" value="1.0" aria-label="Voice speed" style="width:92px" />
+                <span id="liveRateValue">1.0x</span>
+              </label>
+
+              <button id="liveAutoSpeakBtn" class="pill-btn active" type="button" aria-pressed="true">Auto-speak: On</button>
+              <button id="liveStopBtn" class="pill-btn" type="button">Stop audio</button>
+              <span id="liveStatus" class="live-status" aria-live="polite">Idle</span>
+            </div>
+          </div>
         </div>
 
         <div id="toolsMenu" class="tools-menu hidden">
@@ -368,6 +391,8 @@
     const aiModeEl = document.getElementById("aiMode");
 
     const liveToggleBtn = document.getElementById("liveToggleBtn");
+    const liveMoreBtn = document.getElementById("liveMoreBtn");
+    const livePopover = document.getElementById("livePopover");
     const liveLangSelect = document.getElementById("liveLangSelect");
     const liveRateSlider = document.getElementById("liveRateSlider");
     const liveRateValue = document.getElementById("liveRateValue");
@@ -686,6 +711,22 @@
       liveRecognition.start();
       liveStatusEl.textContent = "Listening...";
     }
+
+    function setPopoverOpen(open) {
+      livePopover.classList.toggle("hidden", !open);
+      liveMoreBtn.setAttribute("aria-expanded", String(open));
+    }
+
+    liveMoreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setPopoverOpen(livePopover.classList.contains("hidden"));
+    });
+    document.addEventListener("click", (e) => {
+      if (!livePopover.contains(e.target) && e.target !== liveMoreBtn) setPopoverOpen(false);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") setPopoverOpen(false);
+    });
 
     liveRateSlider.addEventListener("input", () => {
       liveRateValue.textContent = `${Number(liveRateSlider.value).toFixed(1)}x`;
