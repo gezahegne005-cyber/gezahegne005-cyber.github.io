@@ -3,8 +3,8 @@ import { API_BASE, BACKEND_URL } from "./config.js";
 const KEYS = {
   token: "gezahegn_ai_token",
   user: "gezahegn_ai_user",
-  sessions: "gezahegn_ai_sessions_v1",
-  activeId: "gezahegn_ai_active_session",
+  sessionsPrefix: "gezahegn_ai_sessions_v1_",
+  activeIdPrefix: "gezahegn_ai_active_session_",
   voicePrefs: "gezahegn_ai_voice_prefs",
   notes: "gezahegn_ai_notes_v1",
 };
@@ -12,11 +12,13 @@ const KEYS = {
 const BASE_URL = (
   (typeof API_BASE === "string" && API_BASE.trim()) ||
   (typeof BACKEND_URL === "string" && BACKEND_URL.trim()) ||
-  "https://gezahegn-ai-backend.onrender.com"
+  "https://gezehegn-ai-backend.onrender.com"
 ).replace(/\/+$/, "");
 
 const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /files/upload
 const MAX_FILES_PER_CHAT = 50;
+const MAX_HISTORY_TURNS = 12;
+const MAX_DOC_CHARS = 12000;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const $ = (id) => document.getElementById(id);
 
@@ -151,14 +153,25 @@ const dom = {
   voiceRateInput: $("voiceRateInput"),
 };
 
-const rawSessions = readJson(KEYS.sessions, []);
+const getUserKeySuffix = (user = state?.user) => {
+  const email = String(user?.email || "").trim().toLowerCase();
+  return email || "guest";
+};
+
+const getUserSessionsKey = (user) => `${KEYS.sessionsPrefix}${getUserKeySuffix(user)}`;
+const getUserActiveKey = (user) => `${KEYS.activeIdPrefix}${getUserKeySuffix(user)}`;
+
+const initialUser = readJson(KEYS.user, null);
+const initialToken = localStorage.getItem(KEYS.token) || "";
+const initialSessions = initialToken ? readJson(getUserSessionsKey(initialUser), []) : [];
+
 const state = {
   mode: "login",
   uiMode: "chat",
-  token: localStorage.getItem(KEYS.token) || "",
-  user: readJson(KEYS.user, null),
-  sessions: Array.isArray(rawSessions) ? rawSessions : [],
-  activeSessionId: localStorage.getItem(KEYS.activeId) || "",
+  token: initialToken,
+  user: initialUser,
+  sessions: Array.isArray(initialSessions) ? initialSessions : [],
+  activeSessionId: initialToken ? localStorage.getItem(getUserActiveKey(initialUser)) || "" : "",
   readingFiles: false,
   busy: false,
   eventsBound: false,
@@ -184,8 +197,10 @@ const setServerStatus = (m) => {
 };
 
 const saveSessions = () => {
+  if (!state.token) return;
   const slimSessions = state.sessions.map((s) => ({
     ...s,
+    documentContext: typeof s.documentContext === "string" ? s.documentContext.slice(-MAX_DOC_CHARS) : "",
     files: Array.isArray(s.files)
       ? s.files.map(({ file_id, name, mime_type, size }) => ({
           ...(file_id ? { file_id } : {}),
@@ -195,17 +210,28 @@ const saveSessions = () => {
         }))
       : [],
   }));
-  if (!writeJson(KEYS.sessions, slimSessions)) {
+  if (!writeJson(getUserSessionsKey(state.user), slimSessions)) {
     setStatus("Storage full; recent changes may not persist.");
   }
   try {
-    localStorage.setItem(KEYS.activeId, state.activeSessionId || "");
+    localStorage.setItem(getUserActiveKey(state.user), state.activeSessionId || "");
   } catch {}
 };
 
 const saveVoicePrefs = (patch) => {
   state.voicePrefs = { ...state.voicePrefs, ...patch };
   writeJson(KEYS.voicePrefs, state.voicePrefs);
+};
+
+const hideOpenPanels = () => {
+  dom.drawer?.classList.remove("open");
+  dom.backdrop?.classList.add("hidden");
+  dom.toolsMenu?.classList.add("hidden");
+  dom.voicePopover?.classList.add("hidden");
+  dom.adminPanel?.classList.add("hidden");
+  dom.sourcesPanel?.classList.remove("open");
+  dom.sourcesPanel?.classList.add("hidden");
+  document.querySelectorAll(".msg-more-menu").forEach((el) => el.classList.add("hidden"));
 };
 
 const getActiveSession = () => {
@@ -218,15 +244,26 @@ const getActiveSession = () => {
       messages: [],
       files: [],
       sources: [],
+      documentContext: "",
     };
     state.sessions.unshift(s);
   }
   if (!Array.isArray(s.files)) s.files = [];
   if (!Array.isArray(s.messages)) s.messages = [];
   if (!Array.isArray(s.sources)) s.sources = [];
+  if (typeof s.documentContext !== "string") s.documentContext = "";
   state.activeSessionId = s.id;
   return s;
 };
+
+const buildHistoryPayload = (session, limit = MAX_HISTORY_TURNS) =>
+  (session.messages || [])
+    .filter((m) => m && typeof m.content === "string" && m.content.trim() && m.content !== "Thinking...")
+    .slice(-limit)
+    .map((m) => ({
+      role: m.role === "assistant" ? "assistant" : "user",
+      content: m.content.slice(0, 4000),
+    }));
 
 /* === Sources Panel & Cards === */
 function setSourcesPanelOpen(open) {
@@ -438,15 +475,35 @@ const stopLiveVoice = () => {
   if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: idle";
 };
 
+const resetToFreshSessionForUser = (user) => {
+  const saved = readJson(getUserSessionsKey(user), []);
+  state.sessions = Array.isArray(saved) ? saved : [];
+  state.activeSessionId = "";
+  hideOpenPanels();
+  if (dom.promptInput) {
+    dom.promptInput.value = "";
+    autoResizePrompt();
+  }
+  syncSourcesPanel([]);
+  renderSessions();
+  renderChat();
+  renderChips();
+  setStatus("Ready.");
+};
+
 const signOut = (reason = "") => {
   stopSpeaking();
   stopLiveVoice();
-  setSourcesPanelOpen(false);
+  hideOpenPanels();
   state.token = "";
   state.user = null;
+  state.sessions = [];
+  state.activeSessionId = "";
   localStorage.removeItem(KEYS.token);
   localStorage.removeItem(KEYS.user);
-  dom.adminPanel?.classList.add("hidden");
+  renderSessions();
+  renderChat();
+  renderChips();
   syncVisibility();
   if (reason) setAuthError(reason);
 };
@@ -552,9 +609,7 @@ async function handleAuthSubmit(e) {
     writeJson(KEYS.user, state.user);
     await syncCurrentUser();
     syncVisibility();
-    renderSessions();
-    renderChat();
-    renderChips();
+    resetToFreshSessionForUser(state.user);
   } catch (err) {
     setAuthError(formatError(err) || "Authentication failed.");
   } finally {
@@ -580,6 +635,7 @@ const createNewSession = () => {
     messages: [],
     files: [],
     sources: [],
+    documentContext: "",
   };
   state.sessions.unshift(s);
   state.activeSessionId = s.id;
@@ -709,6 +765,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
   }
   if (!promptText) return setStatus("No earlier prompt to redo.");
 
+  const history = buildHistoryPayload(session).slice(0, -1);
   const target = session.messages[msgIndex];
   if (!target) return;
   target.content = "Thinking...";
@@ -730,9 +787,11 @@ async function regenerateAssistantMessage(session, msgIndex) {
       retries: 0,
       body: {
         prompt: promptText,
+        history,
+        document_context: session.documentContext || null,
         ...getClientTimeMeta(),
-        model: "gemini-3.5-flash-lite",
-        max_output_tokens: 4096,
+        model: "gemini-2.5-flash-lite",
+        max_output_tokens: 2048,
         save_file: false,
         personal_mode: Boolean(dom.personalToggle?.checked),
         web_search: Boolean(dom.webSearchToggle?.checked),
@@ -899,6 +958,19 @@ function renderChips() {
   const s = getActiveSession();
   dom.chips.innerHTML = "";
 
+  if (s.documentContext) {
+    const docChip = document.createElement("span");
+    docChip.className = "chip";
+    docChip.innerHTML = `Doc context active <button type="button" aria-label="Clear doc context">×</button>`;
+    docChip.querySelector("button").onclick = () => {
+      s.documentContext = "";
+      saveSessions();
+      renderChips();
+      setStatus("Cleared document context.");
+    };
+    dom.chips.appendChild(docChip);
+  }
+
   s.sources.forEach((src, idx) => {
     const chip = document.createElement("span");
     chip.className = "chip";
@@ -950,7 +1022,7 @@ const fileToDataUrl = (file) =>
 function uploadLargeFileOnce(file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${BASE_URL}/files/upload`);
+    xhr.open("POST", `${BASE_URL}/upload`);
     xhr.timeout = 10 * 60 * 1000;
     if (state.token) xhr.setRequestHeader("Authorization", `Bearer ${state.token}`);
     xhr.upload.onprogress = (e) => {
@@ -975,7 +1047,7 @@ function uploadLargeFileOnce(file, onProgress) {
     xhr.onerror = () => reject(new Error("Network error during file upload."));
     xhr.ontimeout = () => reject(new Error("Upload timed out."));
     const form = new FormData();
-    form.append("file", file, file.name);
+    form.append("files", file, file.name);
     xhr.send(form);
   });
 }
@@ -1006,18 +1078,23 @@ async function handleFileSelection(files) {
   state.readingFiles = true;
   let added = 0;
   let lastError = "";
+  const extractedParts = [];
 
   try {
     for (const file of batch) {
       try {
         if (file.size > LARGE_UPLOAD_THRESHOLD) {
           setStatus(`Uploading ${file.name} (${added + 1}/${batch.length})...`);
-          const uploaded = await uploadLargeFile(file, (pct) => setStatus(`Uploading ${file.name} (${pct}%)...`));
+          const uploadedRes = await uploadLargeFile(file, (pct) => setStatus(`Uploading ${file.name} (${pct}%)...`));
+          const uploaded = Array.isArray(uploadedRes?.uploaded) ? uploadedRes.uploaded[0] : uploadedRes;
+          if (uploaded?.extracted_text) {
+            extractedParts.push(`[${uploaded.original_name || file.name}]\n${uploaded.extracted_text}`);
+          }
           s.files.push({
-            name: uploaded.name || file.name,
-            mime_type: uploaded.mime_type || file.type || "application/octet-stream",
-            size: uploaded.size ?? file.size,
-            file_id: uploaded.file_id,
+            name: uploaded?.original_name || uploaded?.name || file.name,
+            mime_type: uploaded?.mime_type || file.type || "application/octet-stream",
+            size: uploaded?.bytes ?? uploaded?.size ?? file.size,
+            file_id: uploaded?.stored_name || uploaded?.file_id,
           });
         } else {
           const b64 = (await fileToDataUrl(file)).split(",")[1] || "";
@@ -1031,12 +1108,34 @@ async function handleFileSelection(files) {
             size: file.size || 0,
             data_base64: b64,
           });
+          if (file.name.toLowerCase().endsWith(".docx") && state.token) {
+            const form = new FormData();
+            form.append("files", file, file.name);
+            const res = await fetch(`${BASE_URL}/upload`, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${state.token}` },
+              body: form,
+            });
+            if (res.ok) {
+              const upData = await res.json().catch(() => ({}));
+              const first = Array.isArray(upData.uploaded) ? upData.uploaded[0] : null;
+              if (first?.extracted_text) {
+                extractedParts.push(`[${file.name}]\n${first.extracted_text}`);
+              }
+            }
+          }
         }
         added++;
       } catch (err) {
         console.error(`[upload ${file.name}]`, err);
         lastError = `${file.name}: ${formatError(err)}`;
       }
+    }
+    if (extractedParts.length) {
+      s.documentContext = [s.documentContext, ...extractedParts]
+        .filter(Boolean)
+        .join("\n\n")
+        .slice(-MAX_DOC_CHARS);
     }
     saveSessions();
     renderChips();
@@ -1056,6 +1155,7 @@ async function sendMessage() {
   const text = (dom.promptInput?.value || "").trim();
   if (!text && !s.files.length) return;
 
+  const history = buildHistoryPayload(s);
   if (!s.messages.length && text) s.title = text.slice(0, 48);
   const names = s.files.map((f) => f.name);
   const sources = Array.isArray(s.sources) ? [...s.sources] : [];
@@ -1083,30 +1183,86 @@ async function sendMessage() {
 
   state.busy = true;
   if (dom.sendBtn) dom.sendBtn.disabled = true;
-  setStatus("Thinking...");
+  setStatus("Streaming...");
   try {
-    const data = await apiFetch("/chat", {
+    const reqBody = {
+      prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
+      history,
+      document_context: s.documentContext || null,
+      ...getClientTimeMeta(),
+      model: "gemini-2.5-flash-lite",
+      max_output_tokens: 2048,
+      save_file: false,
+      personal_mode: Boolean(dom.personalToggle?.checked),
+      web_search: Boolean(dom.webSearchToggle?.checked),
+      mode: dom.aiMode?.value || "general",
+      output_format: state.uiMode === "task" ? "task" : "text",
+      skill_instruction: "",
+      attachments,
+      file_ids: fileIds,
+      sources,
+    };
+
+    const res = await fetch(`${BASE_URL}/chat/stream`, {
       method: "POST",
-      retries: 0,
-      body: {
-        prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
-        ...getClientTimeMeta(),
-        model: "gemini-3.5-flash-lite",
-        max_output_tokens: 4096,
-        save_file: false,
-        personal_mode: Boolean(dom.personalToggle?.checked),
-        web_search: Boolean(dom.webSearchToggle?.checked),
-        mode: dom.aiMode?.value || "general",
-        output_format: state.uiMode === "task" ? "task" : "text",
-        skill_instruction: "",
-        attachments,
-        file_ids: fileIds,
-        sources,
+      headers: {
+        "Content-Type": "application/json",
+        ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
       },
+      body: JSON.stringify(reqBody),
     });
-    const reply = data.reply || data.response || data.answer;
-    bot.content = typeof reply === "string" ? reply : formatError(reply || data);
-    bot.sources_detail = Array.isArray(data.sources_detail) ? data.sources_detail : [];
+
+    if (res.status === 401) {
+      signOut("Session expired. Please sign in again.");
+      throw new Error("Session expired.");
+    }
+    if (!res.ok || !res.body) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(errText || `Request failed (${res.status})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let streamedText = "";
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        if (!line.startsWith("data: ")) continue;
+        const raw = line.slice(6).trim();
+        if (!raw || raw === "[DONE]") continue;
+        let evt = null;
+        try {
+          evt = JSON.parse(raw);
+        } catch {
+          continue;
+        }
+        if (evt.error) throw new Error(evt.error);
+        if (Array.isArray(evt.sources_detail)) {
+          bot.sources_detail = evt.sources_detail;
+          syncSourcesPanel(evt.sources_detail);
+        }
+        if (evt.delta) {
+          streamedText += evt.delta;
+          bot.content = streamedText;
+          const lastBotBody = dom.chatScroll?.lastElementChild?.querySelector(".body");
+          if (lastBotBody) {
+            renderMessageBody(lastBotBody, bot);
+            dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+          }
+        }
+      }
+    }
+
+    if (!bot.content || bot.content === "Thinking...") {
+      bot.content = "Empty response.";
+    }
     setStatus("Ready.");
   } catch (err) {
     if (dom.promptInput && !dom.promptInput.value) {
@@ -1367,6 +1523,7 @@ function bindEvents() {
 
 setAuthMode("login");
 setUiMode("chat");
+hideOpenPanels();
 syncVisibility();
 bindEvents();
 autoResizePrompt();
