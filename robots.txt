@@ -1,2 +1,3 @@
 User-agent: *
 Allow: /
+Sitemap: https://gezahegne005-cyber.github.io/sitemap.xml
