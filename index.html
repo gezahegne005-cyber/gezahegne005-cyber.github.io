@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#ffffff" />
   <meta name="robots" content="index, follow" />
-  <meta name="description" content="Gezehegn AI (gezahegnai) Mode — unified assistant for chat, tasks, research, citations, and DOCX/MD/CSV/JSON exports." />
+  <meta name="description" content="Gezehegn AI (gezahegnai) Mode — assistant for chat, research, citations, and voice conversations." />
   <link rel="canonical" href="https://gezahegne005-cyber.github.io/" />
   <meta property="og:title" content="Gezehegn AI (gezahegnai)" />
-  <meta property="og:description" content="GEZAHEGN AI ASK ME ANYTHINGS — chat, structured tasks, citations, and DOCX/MD/CSV/JSON exports." />
+  <meta property="og:description" content="GEZAHEGN AI ASK ME ANYTHINGS — chat, citations, and voice conversations." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://gezahegne005-cyber.github.io/" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Gezehegn AI (gezahegnai)" />
-  <meta name="twitter:description" content="GEZAHEGN AI ASK ME ANYTHINGS — unified assistant for chat, tasks, and exports." />
-  <title>Gezehegn AI (gezahegnai) — Chat, Tasks &amp; Exports</title>
+  <meta name="twitter:description" content="GEZAHEGN AI ASK ME ANYTHINGS — assistant for chat and citations." />
+  <title>Gezehegn AI</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-size='34' font-weight='700'%3EG%3C/text%3E%3C/svg%3E" />
 
   <script type="application/ld+json">
@@ -26,7 +26,7 @@
       "url": "https://gezahegne005-cyber.github.io/",
       "applicationCategory": "ProductivityApplication",
       "operatingSystem": "Web",
-      "description": "Web-based assistant for structured chat, tasks, citations, and DOCX/MD/CSV/JSON exports."
+      "description": "Web-based assistant for chat, source citations, and voice conversations."
     }
   </script>
 
@@ -44,10 +44,10 @@
     <div class="seo-hero">
       <div class="sparkle">G</div>
       <h1>GEZAHEGN AI ASK ME ANYTHINGS</h1>
-      <p>Gezehegn AI (gezahegnai) Mode helps with research, structured tasks, citations, and exports (TXT, MD, JSON, CSV, DOCX).</p>
+      <p>Gezehegn AI (gezahegnai) Mode helps with research, citations, file Q&amp;A, and voice conversations.</p>
       <details class="about-box">
         <summary>About &amp; Architecture</summary>
-        <p>Gezehegn AI is a web assistant built with a static GitHub Pages frontend and a FastAPI backend supporting chat, task workflows, source citations, and document exports.</p>
+        <p>Gezehegn AI is a web assistant built with a static GitHub Pages frontend and a FastAPI backend supporting streaming chat, source citations, and voice controls.</p>
       </details>
     </div>
 
@@ -79,11 +79,6 @@
       <div id="sessionList" class="session-list history-list"></div>
       <div class="drawer-exports sidebar-footer">
         <button id="clearBtn" class="pill-btn danger" type="button">Clear Chat</button>
-        <button id="expPdf" class="pill-btn" type="button">Print / PDF</button>
-        <button id="expTxt" class="pill-btn" type="button">Export TXT</button>
-        <button id="exportMdBtn" class="pill-btn" type="button">Export MD</button>
-        <button id="exportJsonBtn" class="pill-btn" type="button">Export JSON</button>
-        <button id="expCsv" class="pill-btn" type="button">Export CSV</button>
       </div>
     </aside>
 
@@ -92,7 +87,7 @@
         <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="History">☰</button>
         <div class="brand">
           <span>Gezehegn AI</span>
-          <span class="mode-badge">Gezehegn AI Mode</span>
+          <span class="mode-badge">AI Mode</span>
         </div>
         <div class="spacer"></div>
         <span id="userBadge" class="user-chip"></span>
@@ -126,11 +121,6 @@
             </div>
             <div id="sourcesPanelBody" class="sources-panel-body"></div>
           </aside>
-        </div>
-
-        <div class="mode-pills" role="tablist">
-          <button id="modeChatBtn" class="mode-pill active" type="button">Chat</button>
-          <button id="modeTaskBtn" class="mode-pill" type="button">Task</button>
         </div>
 
         <div class="composer-card composer-wrap">
