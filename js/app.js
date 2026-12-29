@@ -22,6 +22,24 @@ const $ = (id) => document.getElementById(id);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const readJson = (key, fallback) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "null");
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const writeJson = (key, val) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const getClientTimeMeta = () => {
   const now = new Date();
   return {
@@ -68,6 +86,277 @@ const normalizeMarkdown = (text) =>
     .replace(/\s+(#{1,6}\s+)/g, "\n\n$1")
     .replace(/\s+(\*\s+)/g, "\n$1");
 
+const dom = {
+  authGate: $("authGate"),
+  authForm: $("authForm"),
+  authTabLogin: $("tabLogin") || $("authTabLogin"),
+  authTabRegister: $("tabRegister") || $("authTabRegister"),
+  authEmail: $("authEmail"),
+  authPassword: $("authPassword"),
+  authSubmitBtn: $("authSubmitBtn"),
+  authError: $("authError"),
+  serverStatus: $("backendHint") || $("serverStatus"),
+  appShell: $("appShell"),
+  userChip: $("userBadge") || $("userChip"),
+  toggleSourcesBtn: $("toggleSourcesBtn"),
+  sourcesPanel: $("sourcesPanel"),
+  closeSourcesBtn: $("closeSourcesBtn"),
+  sourcesPanelBody: $("sourcesPanelBody"),
+  adminBtn: $("adminToggleBtn") || $("adminBtn"),
+  adminPanel: $("adminPanel"),
+  refreshUsersBtn: $("refreshUsersBtn"),
+  adminUsersBody: $("adminUsersBody"),
+  signOutBtn: $("logoutBtn") || $("signOutBtn"),
+  drawer: $("sidebar") || $("drawer"),
+  backdrop: $("drawerBackdrop") || $("backdrop"),
+  menuBtn: $("toggleSidebarBtn") || $("menuBtn"),
+  closeDrawerBtn: $("closeDrawerBtn"),
+  newChatBtn: $("newChatBtn"),
+  sessionSearch: $("historySearch") || $("sessionSearch"),
+  chatSearch: $("searchBox"),
+  sessionList: $("sessionList"),
+  clearBtn: $("clearBtn"),
+  expPdf: $("expPdf"),
+  expTxt: $("expTxt"),
+  exportMdBtn: $("exportMdBtn"),
+  exportJsonBtn: $("exportJsonBtn"),
+  expCsv: $("expCsv"),
+  chatScroll: $("chatScroll"),
+  welcome: $("welcome"),
+  modeChatBtn: $("modeChatBtn"),
+  modeTaskBtn: $("modeTaskBtn"),
+  status: $("status"),
+  statusActionBtn: $("statusActionBtn"),
+  promptInput: $("promptInput"),
+  sendBtn: $("sendBtn"),
+  micBtn: $("micBtn"),
+  aiMode: $("aiMode"),
+  attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"),
+  fileInput: $("fileInput"),
+  chips: $("activeChips") || $("chips"),
+  composerCard: document.querySelector(".composer-card") || document.querySelector(".composer-wrap"),
+  toolsBtn: $("toolsBtn"),
+  toolsMenu: $("toolsMenu"),
+  menuUploadBtn: $("menuUploadBtn"),
+  menuSourceBtn: $("menuSourceBtn"),
+  webSearchToggle: $("webSearchToggle"),
+  personalToggle: $("personalToggle"),
+  liveToggleBtn: $("liveToggleBtn"),
+  stopVoiceBtn: $("stopVoiceBtn"),
+  voiceStatus: $("liveStatus") || $("voiceStatus"),
+  voiceMenuBtn: $("voiceMenuBtn"),
+  voicePopover: $("voicePopover"),
+  autoSpeakToggle: $("autoSpeakToggle"),
+  voiceLangSelect: $("voiceLangSelect"),
+  voiceRateInput: $("voiceRateInput"),
+};
+
+const rawSessions = readJson(KEYS.sessions, []);
+const state = {
+  mode: "login",
+  uiMode: "chat",
+  token: localStorage.getItem(KEYS.token) || "",
+  user: readJson(KEYS.user, null),
+  sessions: Array.isArray(rawSessions) ? rawSessions : [],
+  activeSessionId: localStorage.getItem(KEYS.activeId) || "",
+  readingFiles: false,
+  busy: false,
+  eventsBound: false,
+  voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
+  recognition: null,
+  liveActive: false,
+};
+
+const autoResizePrompt = () => {
+  if (!dom.promptInput) return;
+  dom.promptInput.style.height = "auto";
+  dom.promptInput.style.height = `${Math.min(dom.promptInput.scrollHeight, 220)}px`;
+};
+
+const setStatus = (m) => {
+  if (dom.status) dom.status.textContent = m || "Ready.";
+};
+const setAuthError = (m) => {
+  if (dom.authError) dom.authError.textContent = m || "";
+};
+const setServerStatus = (m) => {
+  if (dom.serverStatus) dom.serverStatus.textContent = m || "";
+};
+
+const saveSessions = () => {
+  const slimSessions = state.sessions.map((s) => ({
+    ...s,
+    files: Array.isArray(s.files)
+      ? s.files.map(({ file_id, name, mime_type, size }) => ({
+          ...(file_id ? { file_id } : {}),
+          name,
+          mime_type,
+          size,
+        }))
+      : [],
+  }));
+  if (!writeJson(KEYS.sessions, slimSessions)) {
+    setStatus("Storage full; recent changes may not persist.");
+  }
+  try {
+    localStorage.setItem(KEYS.activeId, state.activeSessionId || "");
+  } catch {}
+};
+
+const saveVoicePrefs = (patch) => {
+  state.voicePrefs = { ...state.voicePrefs, ...patch };
+  writeJson(KEYS.voicePrefs, state.voicePrefs);
+};
+
+const getActiveSession = () => {
+  let s = state.sessions.find((x) => x.id === state.activeSessionId) || state.sessions[0];
+  if (!s) {
+    s = {
+      id: `s_${Date.now()}`,
+      title: "New chat",
+      updatedAt: new Date().toISOString(),
+      messages: [],
+      files: [],
+      sources: [],
+    };
+    state.sessions.unshift(s);
+  }
+  if (!Array.isArray(s.files)) s.files = [];
+  if (!Array.isArray(s.messages)) s.messages = [];
+  if (!Array.isArray(s.sources)) s.sources = [];
+  state.activeSessionId = s.id;
+  return s;
+};
+
+/* === Sources Panel & Cards === */
+function setSourcesPanelOpen(open) {
+  if (!dom.sourcesPanel) return;
+  const isOpen = Boolean(open);
+  dom.sourcesPanel.classList.toggle("hidden", !isOpen);
+  dom.sourcesPanel.classList.toggle("open", isOpen);
+  if (dom.toggleSourcesBtn) {
+    dom.toggleSourcesBtn.setAttribute("aria-expanded", String(isOpen));
+  }
+}
+
+function normalizeSourceItems(sourcesDetail = [], fallbackUrls = []) {
+  if (Array.isArray(sourcesDetail) && sourcesDetail.length > 0) {
+    return sourcesDetail.filter(Boolean);
+  }
+  return (Array.isArray(fallbackUrls) ? fallbackUrls : [])
+    .map((u) => String(u || "").trim())
+    .filter(Boolean)
+    .map((url) => {
+      let domain = "provided";
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          domain = parsed.hostname;
+        }
+      } catch {}
+      return { title: url, url, domain, snippet: "" };
+    });
+}
+
+function buildSourceCardsElement(items = []) {
+  const wrap = document.createElement("div");
+  wrap.className = "source-cards";
+
+  for (const src of items) {
+    const title = String(src?.title || src?.url || "Reference");
+    const url = String(src?.url || "").trim();
+    const safeUrl = /^https?:\/\//i.test(url) ? url : "";
+    let domain = String(src?.domain || "");
+    if (!domain) {
+      if (safeUrl) {
+        try {
+          domain = new URL(safeUrl).hostname;
+        } catch {
+          domain = "source";
+        }
+      } else {
+        domain = "provided";
+      }
+    }
+    const snippet = String(src?.snippet || "");
+
+    const card = document.createElement("article");
+    card.className = "source-card";
+    card.innerHTML = `
+      <div class="source-card-top">
+        <span class="source-icon" aria-hidden="true">↗</span>
+        <span class="source-domain">${escapeHtml(domain)}</span>
+      </div>
+      <div class="source-title">
+        ${
+          safeUrl
+            ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(title)}</a>`
+            : escapeHtml(title)
+        }
+      </div>
+      ${snippet ? `<p class="source-snippet">${escapeHtml(snippet)}</p>` : ""}
+      <div class="source-actions">
+        <button type="button" class="pill-btn src-copy">Copy</button>
+        <button type="button" class="pill-btn src-save">Save</button>
+        <button type="button" class="pill-btn src-share">Share</button>
+      </div>
+    `;
+
+    card.querySelector(".src-copy")?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(safeUrl || title);
+        setStatus("Copied source.");
+      } catch {
+        setStatus("Copy failed.");
+      }
+    });
+
+    card.querySelector(".src-save")?.addEventListener("click", () => {
+      const notes = readJson(KEYS.notes, []);
+      notes.unshift({
+        id: `n_${Date.now()}`,
+        title,
+        body: `${snippet}\n${safeUrl}`.trim(),
+        createdAt: new Date().toISOString(),
+      });
+      writeJson(KEYS.notes, notes);
+      setStatus("Saved source to notes.");
+    });
+
+    card.querySelector(".src-share")?.addEventListener("click", async () => {
+      const text = `${title}${safeUrl ? ` — ${safeUrl}` : ""}`;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text, url: safeUrl || undefined });
+          return;
+        } catch (err) {
+          if (err?.name === "AbortError") return;
+        }
+      }
+      try {
+        await navigator.clipboard?.writeText(text);
+        setStatus("Copied share link.");
+      } catch {
+        setStatus("Share failed.");
+      }
+    });
+
+    wrap.appendChild(card);
+  }
+
+  return wrap;
+}
+
+function syncSourcesPanel(items = []) {
+  if (!dom.sourcesPanelBody) return;
+  dom.sourcesPanelBody.innerHTML = "";
+  if (!items.length) {
+    dom.sourcesPanelBody.innerHTML = `<p class="source-snippet">No sources attached to this reply yet.</p>`;
+    return;
+  }
+  dom.sourcesPanelBody.appendChild(buildSourceCardsElement(items));
+}
+
 function renderMessageBody(container, message) {
   const raw = message.content || "";
   if (message.role === "user") {
@@ -98,108 +387,9 @@ function renderMessageBody(container, message) {
         ],
         throwOnError: false,
       });
-    } catch {
-      // Keep rendered Markdown if KaTeX encounters malformed syntax
-    }
+    } catch {}
   }
 }
-
-const dom = {
-  authGate: $("authGate"), authForm: $("authForm"),
-  authTabLogin: $("tabLogin") || $("authTabLogin"), authTabRegister: $("tabRegister") || $("authTabRegister"),
-  authEmail: $("authEmail"), authPassword: $("authPassword"), authSubmitBtn: $("authSubmitBtn"),
-  authError: $("authError"), serverStatus: $("backendHint") || $("serverStatus"),
-  appShell: $("appShell"), userChip: $("userBadge") || $("userChip"),
-  adminBtn: $("adminToggleBtn") || $("adminBtn"), adminPanel: $("adminPanel"),
-  refreshUsersBtn: $("refreshUsersBtn"), adminUsersBody: $("adminUsersBody"),
-  signOutBtn: $("logoutBtn") || $("signOutBtn"),
-  drawer: $("sidebar") || $("drawer"), backdrop: $("drawerBackdrop") || $("backdrop"),
-  menuBtn: $("toggleSidebarBtn") || $("menuBtn"), closeDrawerBtn: $("closeDrawerBtn"),
-  newChatBtn: $("newChatBtn"), sessionSearch: $("historySearch") || $("sessionSearch"),
-  chatSearch: $("searchBox"), sessionList: $("sessionList"),
-  clearBtn: $("clearBtn"), expPdf: $("expPdf"), expTxt: $("expTxt"),
-  exportMdBtn: $("exportMdBtn"), exportJsonBtn: $("exportJsonBtn"), expCsv: $("expCsv"),
-  chatScroll: $("chatScroll"), welcome: $("welcome"),
-  modeChatBtn: $("modeChatBtn"), modeTaskBtn: $("modeTaskBtn"),
-  status: $("status"), statusActionBtn: $("statusActionBtn"),
-  promptInput: $("promptInput"), sendBtn: $("sendBtn"), micBtn: $("micBtn"), aiMode: $("aiMode"),
-  attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"), fileInput: $("fileInput"),
-  chips: $("activeChips") || $("chips"),
-  composerCard: document.querySelector(".composer-card") || document.querySelector(".composer-wrap"),
-  toolsBtn: $("toolsBtn"), toolsMenu: $("toolsMenu"), menuUploadBtn: $("menuUploadBtn"),
-  webSearchToggle: $("webSearchToggle"), personalToggle: $("personalToggle"),
-  liveToggleBtn: $("liveToggleBtn"), stopVoiceBtn: $("stopVoiceBtn"),
-  voiceStatus: $("liveStatus") || $("voiceStatus"), voiceMenuBtn: $("voiceMenuBtn"),
-  voicePopover: $("voicePopover"), autoSpeakToggle: $("autoSpeakToggle"),
-  voiceLangSelect: $("voiceLangSelect"), voiceRateInput: $("voiceRateInput"),
-};
-
-const readJson = (key, fallback) => {
-  try { return JSON.parse(localStorage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
-};
-const writeJson = (key, val) => {
-  try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch { return false; }
-};
-
-const state = {
-  mode: "login",
-  uiMode: "chat",
-  token: localStorage.getItem(KEYS.token) || "",
-  user: readJson(KEYS.user, null),
-  sessions: Array.isArray(readJson(KEYS.sessions, [])) ? readJson(KEYS.sessions, []) : [],
-  activeSessionId: localStorage.getItem(KEYS.activeId) || "",
-  readingFiles: false,
-  busy: false,
-  eventsBound: false,
-  voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
-  recognition: null,
-  liveActive: false,
-};
-
-const autoResizePrompt = () => {
-  if (!dom.promptInput) return;
-  dom.promptInput.style.height = "auto";
-  dom.promptInput.style.height = `${Math.min(dom.promptInput.scrollHeight, 220)}px`;
-};
-
-const saveSessions = () => {
-  const slimSessions = state.sessions.map((s) => ({
-    ...s,
-    files: Array.isArray(s.files)
-      ? s.files.map(({ file_id, name, mime_type, size }) => ({
-          ...(file_id ? { file_id } : {}),
-          name,
-          mime_type,
-          size,
-        }))
-      : [],
-  }));
-  if (!writeJson(KEYS.sessions, slimSessions)) {
-    setStatus("Storage full; recent changes may not persist.");
-  }
-  try { localStorage.setItem(KEYS.activeId, state.activeSessionId || ""); } catch {}
-};
-
-const saveVoicePrefs = (patch) => {
-  state.voicePrefs = { ...state.voicePrefs, ...patch };
-  writeJson(KEYS.voicePrefs, state.voicePrefs);
-};
-
-const getActiveSession = () => {
-  let s = state.sessions.find((x) => x.id === state.activeSessionId) || state.sessions[0];
-  if (!s) {
-    s = { id: `s_${Date.now()}`, title: "New chat", updatedAt: new Date().toISOString(), messages: [], files: [] };
-    state.sessions.unshift(s);
-  }
-  if (!Array.isArray(s.files)) s.files = [];
-  if (!Array.isArray(s.messages)) s.messages = [];
-  state.activeSessionId = s.id;
-  return s;
-};
-
-const setStatus = (m) => { if (dom.status) dom.status.textContent = m || "Ready."; };
-const setAuthError = (m) => { if (dom.authError) dom.authError.textContent = m || ""; };
-const setServerStatus = (m) => { if (dom.serverStatus) dom.serverStatus.textContent = m || ""; };
 
 const isAdminUser = (u) =>
   Boolean(u && (u.role === "admin" || u.is_admin === true || u.admin === true || u.roles?.includes("admin")));
@@ -217,9 +407,10 @@ const setUiMode = (m) => {
   dom.modeChatBtn?.classList.toggle("active", state.uiMode === "chat");
   dom.modeTaskBtn?.classList.toggle("active", state.uiMode === "task");
   if (dom.promptInput) {
-    dom.promptInput.placeholder = state.uiMode === "task"
-      ? "Describe a structured task, checklist, or export..."
-      : "Ask Gezehegn AI anything...";
+    dom.promptInput.placeholder =
+      state.uiMode === "task"
+        ? "Describe a structured task, checklist, or export..."
+        : "Ask Gezehegn AI anything...";
   }
 };
 
@@ -231,10 +422,30 @@ const syncVisibility = () => {
   dom.adminBtn?.classList.toggle("hidden", !isAdminUser(state.user));
 };
 
+const stopSpeaking = () => {
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+};
+
+const stopLiveVoice = () => {
+  state.liveActive = false;
+  try {
+    state.recognition?.stop();
+  } catch {}
+  if (dom.liveToggleBtn) {
+    dom.liveToggleBtn.textContent = "Live: Off";
+    dom.liveToggleBtn.setAttribute("aria-pressed", "false");
+  }
+  if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: idle";
+};
+
 const signOut = (reason = "") => {
-  stopSpeaking(); stopLiveVoice();
-  state.token = ""; state.user = null;
-  localStorage.removeItem(KEYS.token); localStorage.removeItem(KEYS.user);
+  stopSpeaking();
+  stopLiveVoice();
+  setSourcesPanelOpen(false);
+  state.token = "";
+  state.user = null;
+  localStorage.removeItem(KEYS.token);
+  localStorage.removeItem(KEYS.user);
   dom.adminPanel?.classList.add("hidden");
   syncVisibility();
   if (reason) setAuthError(reason);
@@ -256,7 +467,13 @@ async function apiFetch(path, { method = "GET", body = null, auth = true, retrie
       });
       const text = await res.text().catch(() => "");
       let data = {};
-      if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { detail: text };
+        }
+      }
       if (!res.ok) {
         if (res.status === 401 && auth && path !== "/auth/me") {
           signOut("Session expired. Please sign in again.");
@@ -322,7 +539,10 @@ async function handleAuthSubmit(e) {
   if (dom.authSubmitBtn) dom.authSubmitBtn.disabled = true;
   try {
     const data = await apiFetch(state.mode === "register" ? "/auth/register" : "/auth/login", {
-      method: "POST", body: { email, password }, auth: false, retries: 1,
+      method: "POST",
+      body: { email, password },
+      auth: false,
+      retries: 1,
     });
     const token = data.access_token || data.token || "";
     if (!token) throw new Error("No token returned by server.");
@@ -353,11 +573,22 @@ const openDrawer = () => {
 };
 
 const createNewSession = () => {
-  const s = { id: `s_${Date.now()}`, title: "New chat", updatedAt: new Date().toISOString(), messages: [], files: [] };
+  const s = {
+    id: `s_${Date.now()}`,
+    title: "New chat",
+    updatedAt: new Date().toISOString(),
+    messages: [],
+    files: [],
+    sources: [],
+  };
   state.sessions.unshift(s);
   state.activeSessionId = s.id;
   saveSessions();
-  renderSessions(); renderChat(); renderChips(); closeDrawer(); setStatus("Ready.");
+  renderSessions();
+  renderChat();
+  renderChips();
+  closeDrawer();
+  setStatus("Ready.");
 };
 
 function renderSessions() {
@@ -370,7 +601,14 @@ function renderSessions() {
     const main = document.createElement("div");
     main.className = "hist-main";
     main.innerHTML = `<div class="hist-title">${escapeHtml(s.title || "Chat")}</div><div class="hist-date">${new Date(s.updatedAt || Date.now()).toLocaleString()}</div>`;
-    main.onclick = () => { state.activeSessionId = s.id; saveSessions(); renderSessions(); renderChat(); renderChips(); closeDrawer(); };
+    main.onclick = () => {
+      state.activeSessionId = s.id;
+      saveSessions();
+      renderSessions();
+      renderChat();
+      renderChips();
+      closeDrawer();
+    };
     main.ondblclick = (ev) => {
       ev.stopPropagation();
       const nextTitle = prompt("Rename chat:", s.title || "Chat");
@@ -382,12 +620,17 @@ function renderSessions() {
       }
     };
     const del = document.createElement("button");
-    del.className = "hist-del"; del.type = "button"; del.textContent = "✕";
+    del.className = "hist-del";
+    del.type = "button";
+    del.textContent = "✕";
     del.onclick = (ev) => {
       ev.stopPropagation();
       state.sessions = state.sessions.filter((x) => x.id !== s.id);
       if (state.activeSessionId === s.id) state.activeSessionId = state.sessions[0]?.id || "";
-      saveSessions(); renderSessions(); renderChat(); renderChips();
+      saveSessions();
+      renderSessions();
+      renderChat();
+      renderChips();
     };
     row.append(main, del);
     dom.sessionList.appendChild(row);
@@ -445,6 +688,16 @@ async function shareMessage(message) {
   }
 }
 
+const speakText = (text) => {
+  if (!("speechSynthesis" in window)) return;
+  speechSynthesis.cancel();
+  const u = Object.assign(new SpeechSynthesisUtterance(text), {
+    lang: state.voicePrefs.lang || "en-US",
+    rate: Number(state.voicePrefs.rate) || 1.0,
+  });
+  speechSynthesis.speak(u);
+};
+
 async function regenerateAssistantMessage(session, msgIndex) {
   if (state.busy) return;
   let promptText = "";
@@ -471,6 +724,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
     const attachments = (session.files || [])
       .filter((f) => !f.file_id && f.data_base64)
       .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
+    const sources = Array.isArray(session.sources) ? session.sources : [];
     const data = await apiFetch("/chat", {
       method: "POST",
       retries: 0,
@@ -487,11 +741,13 @@ async function regenerateAssistantMessage(session, msgIndex) {
         skill_instruction: "",
         attachments,
         file_ids: fileIds,
-        sources: [],
+        sources,
       },
     });
     const reply = data.reply || data.response || data.answer;
     target.content = typeof reply === "string" ? reply : formatError(reply || data);
+    target.sources_detail = Array.isArray(data.sources_detail) ? data.sources_detail : [];
+    target.sources = sources;
     setStatus("Ready.");
   } catch (err) {
     target.content = `Error: ${formatError(err)}`;
@@ -512,8 +768,12 @@ function renderChat() {
   const msgs = q ? s.messages.filter((m) => (m.content || "").toLowerCase().includes(q)) : s.messages;
   dom.welcome?.classList.toggle("hidden", msgs.length > 0);
   dom.chatScroll.innerHTML = "";
-  if (!msgs.length && dom.welcome) return dom.chatScroll.appendChild(dom.welcome);
+  if (!msgs.length && dom.welcome) {
+    syncSourcesPanel([]);
+    return dom.chatScroll.appendChild(dom.welcome);
+  }
 
+  let latestSources = [];
   for (let idx = 0; idx < msgs.length; idx++) {
     const m = msgs[idx];
     const bubble = document.createElement("div");
@@ -522,6 +782,12 @@ function renderChat() {
     renderMessageBody(bubble.querySelector(".body"), m);
 
     if (m.role !== "user") {
+      const items = normalizeSourceItems(m.sources_detail, m.sources);
+      if (items.length) {
+        latestSources = items;
+        bubble.appendChild(buildSourceCardsElement(items));
+      }
+
       const actions = document.createElement("div");
       actions.className = "msg-actions";
 
@@ -538,11 +804,13 @@ function renderChat() {
 
       const likeBtn = mkBtn("👍", "Good response", m.feedback === "up", () => {
         m.feedback = m.feedback === "up" ? null : "up";
-        saveSessions(); renderChat();
+        saveSessions();
+        renderChat();
       });
       const dislikeBtn = mkBtn("👎", "Bad response", m.feedback === "down", () => {
         m.feedback = m.feedback === "down" ? null : "down";
-        saveSessions(); renderChat();
+        saveSessions();
+        renderChat();
       });
       const redoBtn = mkBtn("↻", "Redo response", false, () => regenerateAssistantMessage(s, idx));
       const copyBtn = mkBtn("⧉", "Copy response", false, async () => {
@@ -571,7 +839,11 @@ function renderChat() {
         item.type = "button";
         item.className = `msg-more-item${danger ? " danger" : ""}`;
         item.textContent = label;
-        item.onclick = (ev) => { ev.stopPropagation(); menu.classList.add("hidden"); onClick(); };
+        item.onclick = (ev) => {
+          ev.stopPropagation();
+          menu.classList.add("hidden");
+          onClick();
+        };
         menu.appendChild(item);
       };
 
@@ -601,11 +873,16 @@ function renderChat() {
           setStatus("Copy failed.");
         }
       });
-      addItem("Delete message", () => {
-        const realIdx = s.messages.indexOf(m);
-        if (realIdx !== -1) s.messages.splice(realIdx, 1);
-        saveSessions(); renderChat();
-      }, true);
+      addItem(
+        "Delete message",
+        () => {
+          const realIdx = s.messages.indexOf(m);
+          if (realIdx !== -1) s.messages.splice(realIdx, 1);
+          saveSessions();
+          renderChat();
+        },
+        true
+      );
 
       moreWrap.append(moreBtn, menu);
       actions.append(likeBtn, dislikeBtn, redoBtn, copyBtn, moreWrap);
@@ -613,6 +890,7 @@ function renderChat() {
     }
     dom.chatScroll.appendChild(bubble);
   }
+  syncSourcesPanel(latestSources);
   dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
 }
 
@@ -620,6 +898,19 @@ function renderChips() {
   if (!dom.chips) return;
   const s = getActiveSession();
   dom.chips.innerHTML = "";
+
+  s.sources.forEach((src, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.innerHTML = `Source: ${escapeHtml(src)} <button type="button" aria-label="Remove">×</button>`;
+    chip.querySelector("button").onclick = () => {
+      s.sources.splice(idx, 1);
+      saveSessions();
+      renderChips();
+    };
+    dom.chips.appendChild(chip);
+  });
+
   s.files.forEach((f, idx) => {
     const chip = document.createElement("span");
     chip.className = "chip";
@@ -632,6 +923,7 @@ function renderChips() {
     };
     dom.chips.appendChild(chip);
   });
+
   if (s.files.length > 1) {
     const clearFilesBtn = document.createElement("button");
     clearFilesBtn.type = "button";
@@ -729,7 +1021,10 @@ async function handleFileSelection(files) {
           });
         } else {
           const b64 = (await fileToDataUrl(file)).split(",")[1] || "";
-          if (!b64) { lastError = `Could not encode ${file.name}.`; continue; }
+          if (!b64) {
+            lastError = `Could not encode ${file.name}.`;
+            continue;
+          }
           s.files.push({
             name: file.name,
             mime_type: file.type || "application/octet-stream",
@@ -763,19 +1058,28 @@ async function sendMessage() {
 
   if (!s.messages.length && text) s.title = text.slice(0, 48);
   const names = s.files.map((f) => f.name);
-  s.messages.push({ role: "user", content: names.length ? `${text || "[Attachment]"} (${names.join(", ")})` : text });
-  const bot = { role: "assistant", content: "Thinking..." };
+  const sources = Array.isArray(s.sources) ? [...s.sources] : [];
+  s.messages.push({
+    role: "user",
+    content: names.length ? `${text || "[Attachment]"} (${names.join(", ")})` : text,
+    sources,
+  });
+  const bot = { role: "assistant", content: "Thinking...", sources, sources_detail: [] };
   s.messages.push(bot);
   s.updatedAt = new Date().toISOString();
   saveSessions();
 
   const prevPrompt = dom.promptInput ? dom.promptInput.value : "";
-  if (dom.promptInput) { dom.promptInput.value = ""; autoResizePrompt(); }
+  if (dom.promptInput) {
+    dom.promptInput.value = "";
+    autoResizePrompt();
+  }
   const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
   const attachments = s.files
     .filter((f) => !f.file_id && f.data_base64)
     .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
-  renderSessions(); renderChat();
+  renderSessions();
+  renderChat();
 
   state.busy = true;
   if (dom.sendBtn) dom.sendBtn.disabled = true;
@@ -797,21 +1101,26 @@ async function sendMessage() {
         skill_instruction: "",
         attachments,
         file_ids: fileIds,
-        sources: [],
+        sources,
       },
     });
     const reply = data.reply || data.response || data.answer;
     bot.content = typeof reply === "string" ? reply : formatError(reply || data);
+    bot.sources_detail = Array.isArray(data.sources_detail) ? data.sources_detail : [];
     setStatus("Ready.");
   } catch (err) {
-    if (dom.promptInput && !dom.promptInput.value) { dom.promptInput.value = prevPrompt; autoResizePrompt(); }
+    if (dom.promptInput && !dom.promptInput.value) {
+      dom.promptInput.value = prevPrompt;
+      autoResizePrompt();
+    }
     bot.content = `Error: ${formatError(err)}`;
     setStatus("Error.");
   } finally {
     state.busy = false;
     if (dom.sendBtn) dom.sendBtn.disabled = false;
     s.updatedAt = new Date().toISOString();
-    saveSessions(); renderChat();
+    saveSessions();
+    renderChat();
     if (state.voicePrefs.autoSpeak && bot.content) speakText(bot.content);
   }
 }
@@ -822,28 +1131,16 @@ function exportSession(format) {
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const map = {
     json: [JSON.stringify(s, null, 2), "application/json"],
-    md: [s.messages.map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`).join("\n\n---\n\n"), "text/markdown;charset=utf-8"],
+    md: [
+      s.messages.map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`).join("\n\n---\n\n"),
+      "text/markdown;charset=utf-8",
+    ],
     csv: [["role,content", ...s.messages.map((m) => `${esc(m.role)},${esc(m.content)}`)].join("\n"), "text/csv;charset=utf-8"],
     txt: [s.messages.map((m) => `${m.role}: ${m.content}`).join("\n\n"), "text/plain;charset=utf-8"],
   };
   const [content, type] = map[format] || map.txt;
   downloadBlob(content, `${base}.${format}`, type);
 }
-
-const stopSpeaking = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); };
-const speakText = (text) => {
-  if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
-  const u = Object.assign(new SpeechSynthesisUtterance(text), { lang: state.voicePrefs.lang || "en-US", rate: Number(state.voicePrefs.rate) || 1.0 });
-  speechSynthesis.speak(u);
-};
-
-const stopLiveVoice = () => {
-  state.liveActive = false;
-  try { state.recognition?.stop(); } catch {}
-  if (dom.liveToggleBtn) { dom.liveToggleBtn.textContent = "Live: Off"; dom.liveToggleBtn.setAttribute("aria-pressed", "false"); }
-  if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: idle";
-};
 
 function toggleLiveVoice() {
   if (state.liveActive) return stopLiveVoice();
@@ -853,12 +1150,19 @@ function toggleLiveVoice() {
   rec.lang = state.voicePrefs.lang || "en-US";
   rec.onresult = (ev) => {
     const t = ev.results?.[0]?.[0]?.transcript || "";
-    if (t && dom.promptInput) { dom.promptInput.value = t; autoResizePrompt(); sendMessage(); }
+    if (t && dom.promptInput) {
+      dom.promptInput.value = t;
+      autoResizePrompt();
+      sendMessage();
+    }
   };
   rec.onend = rec.onerror = stopLiveVoice;
   state.recognition = rec;
   state.liveActive = true;
-  if (dom.liveToggleBtn) { dom.liveToggleBtn.textContent = "Live: On"; dom.liveToggleBtn.setAttribute("aria-pressed", "true"); }
+  if (dom.liveToggleBtn) {
+    dom.liveToggleBtn.textContent = "Live: On";
+    dom.liveToggleBtn.setAttribute("aria-pressed", "true");
+  }
   if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: listening...";
   rec.start();
 }
@@ -868,17 +1172,21 @@ async function refreshAdminUsers() {
   try {
     const data = await apiFetch("/admin/users");
     const users = Array.isArray(data) ? data : data.users || [];
-    dom.adminUsersBody.innerHTML = users.map((u) => `
+    dom.adminUsersBody.innerHTML = users
+      .map(
+        (u) => `
       <tr data-user-id="${escapeHtml(u.id ?? "")}">
         <td>${escapeHtml(u.id ?? "")}</td>
         <td>${escapeHtml(u.email ?? "")}</td>
         <td><input class="adm-role" type="text" value="${escapeHtml(u.role ?? "")}" /></td>
         <td><input class="adm-active" type="checkbox" ${u.is_active ?? u.active ? "checked" : ""} /></td>
         <td><input class="adm-img" type="checkbox" ${u.can_image ? "checked" : ""} /></td>
-        <td><input class="adm-chat-lim" type="number" value="${escapeHtml(u.chat_per_day ?? "")}" /></td>
-        <td><input class="adm-img-lim" type="number" value="${escapeHtml(u.img_per_day ?? "")}" /></td>
+        <td><input class="adm-chat-lim" type="number" value="${escapeHtml(u.daily_chat_limit ?? u.chat_per_day ?? "")}" /></td>
+        <td><input class="adm-img-lim" type="number" value="${escapeHtml(u.daily_image_limit ?? u.img_per_day ?? "")}" /></td>
         <td><button type="button" class="pill-btn adm-save">Save</button></td>
-      </tr>`).join("");
+      </tr>`
+      )
+      .join("");
 
     dom.adminUsersBody.querySelectorAll(".adm-save").forEach((btn) => {
       btn.onclick = async () => {
@@ -894,8 +1202,8 @@ async function refreshAdminUsers() {
               role: tr.querySelector(".adm-role")?.value?.trim() || "user",
               is_active: Boolean(tr.querySelector(".adm-active")?.checked),
               can_image: Boolean(tr.querySelector(".adm-img")?.checked),
-              chat_per_day: Number(tr.querySelector(".adm-chat-lim")?.value) || 0,
-              img_per_day: Number(tr.querySelector(".adm-img-lim")?.value) || 0,
+              daily_chat_limit: Number(tr.querySelector(".adm-chat-lim")?.value) || 0,
+              daily_image_limit: Number(tr.querySelector(".adm-img-lim")?.value) || 0,
             },
           });
           setStatus(`Saved user ${id}.`);
@@ -923,6 +1231,12 @@ function bindEvents() {
   dom.modeTaskBtn?.addEventListener("click", () => setUiMode("task"));
   dom.statusActionBtn?.addEventListener("click", createNewSession);
 
+  dom.toggleSourcesBtn?.addEventListener("click", () => {
+    const isOpen = dom.sourcesPanel && !dom.sourcesPanel.classList.contains("hidden");
+    setSourcesPanelOpen(!isOpen);
+  });
+  dom.closeSourcesBtn?.addEventListener("click", () => setSourcesPanelOpen(false));
+
   dom.adminBtn?.addEventListener("click", async () => {
     dom.adminPanel?.classList.toggle("hidden");
     if (!dom.adminPanel?.classList.contains("hidden")) await refreshAdminUsers();
@@ -939,7 +1253,9 @@ function bindEvents() {
   });
 
   document.addEventListener("click", (e) => {
-    if (dom.toolsMenu && !dom.toolsMenu.contains(e.target) && !dom.toolsBtn?.contains(e.target)) dom.toolsMenu.classList.add("hidden");
+    if (dom.toolsMenu && !dom.toolsMenu.contains(e.target) && !dom.toolsBtn?.contains(e.target)) {
+      dom.toolsMenu.classList.add("hidden");
+    }
     if (dom.voicePopover && !dom.voicePopover.contains(e.target) && !dom.voiceMenuBtn?.contains(e.target)) {
       dom.voicePopover.classList.add("hidden");
       dom.voiceMenuBtn?.setAttribute("aria-expanded", "false");
@@ -950,7 +1266,13 @@ function bindEvents() {
   });
 
   dom.newChatBtn?.addEventListener("click", createNewSession);
-  dom.clearBtn?.addEventListener("click", () => { const s = getActiveSession(); s.messages = []; s.updatedAt = new Date().toISOString(); saveSessions(); renderChat(); });
+  dom.clearBtn?.addEventListener("click", () => {
+    const s = getActiveSession();
+    s.messages = [];
+    s.updatedAt = new Date().toISOString();
+    saveSessions();
+    renderChat();
+  });
   dom.sessionSearch?.addEventListener("input", renderSessions);
   dom.chatSearch?.addEventListener("input", renderChat);
 
@@ -962,7 +1284,12 @@ function bindEvents() {
 
   dom.sendBtn?.addEventListener("click", sendMessage);
   dom.promptInput?.addEventListener("input", autoResizePrompt);
-  dom.promptInput?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } });
+  dom.promptInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
 
   dom.attachBtn?.addEventListener("click", () => dom.fileInput?.click());
   dom.fileInput?.addEventListener("change", async (e) => {
@@ -990,8 +1317,27 @@ function bindEvents() {
     });
   }
 
-  dom.toolsBtn?.addEventListener("click", (e) => { e.stopPropagation(); dom.toolsMenu?.classList.toggle("hidden"); });
-  dom.menuUploadBtn?.addEventListener("click", (e) => { e.stopPropagation(); dom.toolsMenu?.classList.add("hidden"); dom.fileInput?.click(); });
+  dom.toolsBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dom.toolsMenu?.classList.toggle("hidden");
+  });
+  dom.menuUploadBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dom.toolsMenu?.classList.add("hidden");
+    dom.fileInput?.click();
+  });
+  dom.menuSourceBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dom.toolsMenu?.classList.add("hidden");
+    const src = prompt("Enter a source URL or citation:");
+    if (src && src.trim()) {
+      const s = getActiveSession();
+      s.sources.push(src.trim());
+      saveSessions();
+      renderChips();
+      setStatus(`Added source (${s.sources.length}).`);
+    }
+  });
 
   dom.micBtn?.addEventListener("click", toggleLiveVoice);
   dom.voiceMenuBtn?.addEventListener("click", (e) => {
@@ -1000,11 +1346,23 @@ function bindEvents() {
     dom.voiceMenuBtn?.setAttribute("aria-expanded", String(!hidden));
   });
   dom.liveToggleBtn?.addEventListener("click", toggleLiveVoice);
-  dom.stopVoiceBtn?.addEventListener("click", () => { stopSpeaking(); stopLiveVoice(); });
+  dom.stopVoiceBtn?.addEventListener("click", () => {
+    stopSpeaking();
+    stopLiveVoice();
+  });
 
-  if (dom.autoSpeakToggle) { dom.autoSpeakToggle.checked = Boolean(state.voicePrefs.autoSpeak); dom.autoSpeakToggle.onchange = () => saveVoicePrefs({ autoSpeak: dom.autoSpeakToggle.checked }); }
-  if (dom.voiceLangSelect) { dom.voiceLangSelect.value = state.voicePrefs.lang || "en-US"; dom.voiceLangSelect.onchange = () => saveVoicePrefs({ lang: dom.voiceLangSelect.value }); }
-  if (dom.voiceRateInput) { dom.voiceRateInput.value = String(state.voicePrefs.rate || 1.0); dom.voiceRateInput.onchange = () => saveVoicePrefs({ rate: Number(dom.voiceRateInput.value) || 1.0 }); }
+  if (dom.autoSpeakToggle) {
+    dom.autoSpeakToggle.checked = Boolean(state.voicePrefs.autoSpeak);
+    dom.autoSpeakToggle.onchange = () => saveVoicePrefs({ autoSpeak: dom.autoSpeakToggle.checked });
+  }
+  if (dom.voiceLangSelect) {
+    dom.voiceLangSelect.value = state.voicePrefs.lang || "en-US";
+    dom.voiceLangSelect.onchange = () => saveVoicePrefs({ lang: dom.voiceLangSelect.value });
+  }
+  if (dom.voiceRateInput) {
+    dom.voiceRateInput.value = String(state.voicePrefs.rate || 1.0);
+    dom.voiceRateInput.onchange = () => saveVoicePrefs({ rate: Number(dom.voiceRateInput.value) || 1.0 });
+  }
 }
 
 setAuthMode("login");
