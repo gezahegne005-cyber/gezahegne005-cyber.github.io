@@ -22,6 +22,15 @@ const $ = (id) => document.getElementById(id);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const getClientTimeMeta = () => {
+  const now = new Date();
+  return {
+    client_time: now.toISOString(),
+    client_local_time: now.toLocaleString(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  };
+};
+
 const formatError = (err) => {
   if (!err) return "Unknown error";
   if (typeof err === "string") return err;
@@ -467,6 +476,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
       retries: 0,
       body: {
         prompt: promptText,
+        ...getClientTimeMeta(),
         model: "gemini-3.5-flash-lite",
         max_output_tokens: 4096,
         save_file: false,
@@ -776,6 +786,7 @@ async function sendMessage() {
       retries: 0,
       body: {
         prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
+        ...getClientTimeMeta(),
         model: "gemini-3.5-flash-lite",
         max_output_tokens: 4096,
         save_file: false,
