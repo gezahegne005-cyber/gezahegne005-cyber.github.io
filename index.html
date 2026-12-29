@@ -90,6 +90,7 @@
         </div>
         <div class="spacer"></div>
         <span id="userBadge" class="user-chip"></span>
+        <button id="toggleSourcesBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="sourcesPanel">Sources</button>
         <button id="adminToggleBtn" class="pill-btn hidden" type="button">Admin</button>
         <button id="logoutBtn" class="pill-btn danger" type="button">Sign Out</button>
       </header>
@@ -110,7 +111,16 @@
       </section>
 
       <main class="stage">
-        <div id="chatScroll" class="chat-scroll"></div>
+        <div class="chat-workspace">
+          <div id="chatScroll" class="chat-scroll"></div>
+          <aside id="sourcesPanel" class="sources-panel hidden" aria-label="Sources">
+            <div class="sources-header">
+              <strong>Sources</strong>
+              <button id="closeSourcesBtn" class="pill-btn" type="button">Close</button>
+            </div>
+            <div id="sourcesPanelBody" class="sources-panel-body"></div>
+          </aside>
+        </div>
 
         <div class="mode-pills" role="tablist">
           <button id="modeChatBtn" class="mode-pill active" type="button">Chat</button>
