@@ -15,7 +15,7 @@ const BASE_URL = (
   "https://gezehegn-ai-backend.onrender.com"
 ).replace(/\/+$/, "");
 
-const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /files/upload
+const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /upload
 const MAX_FILES_PER_CHAT = 50;
 const MAX_HISTORY_TURNS = 12;
 const MAX_DOC_CHARS = 12000;
@@ -178,6 +178,13 @@ const state = {
   voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
   recognition: null,
   liveActive: false,
+};
+
+const voiceRuntime = {
+  speaking: false,
+  pausedBySpeech: false,
+  desiredLive: false,
+  lastSpokenAt: 0,
 };
 
 const autoResizePrompt = () => {
@@ -459,21 +466,147 @@ const syncVisibility = () => {
   dom.adminBtn?.classList.toggle("hidden", !isAdminUser(state.user));
 };
 
+function stripMarkdownForSpeech(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " code block omitted ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[#*_~>-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1200);
+}
+
 const stopSpeaking = () => {
+  voiceRuntime.speaking = false;
+  voiceRuntime.pausedBySpeech = false;
   if ("speechSynthesis" in window) speechSynthesis.cancel();
 };
 
 const stopLiveVoice = () => {
+  voiceRuntime.desiredLive = false;
   state.liveActive = false;
   try {
     state.recognition?.stop();
   } catch {}
+  stopSpeaking();
   if (dom.liveToggleBtn) {
     dom.liveToggleBtn.textContent = "Live: Off";
     dom.liveToggleBtn.setAttribute("aria-pressed", "false");
   }
   if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: idle";
 };
+
+const speakText = (text, { onDone = null } = {}) => {
+  if (!("speechSynthesis" in window)) {
+    onDone?.();
+    return;
+  }
+  const clean = stripMarkdownForSpeech(text);
+  if (!clean) {
+    onDone?.();
+    return;
+  }
+
+  if (state.liveActive && state.recognition) {
+    voiceRuntime.pausedBySpeech = true;
+    try {
+      state.recognition.stop();
+    } catch {}
+  }
+
+  speechSynthesis.cancel();
+  voiceRuntime.speaking = true;
+  if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: speaking...";
+
+  const utter = new SpeechSynthesisUtterance(clean);
+  utter.lang = state.voicePrefs.lang || "en-US";
+  utter.rate = Number(state.voicePrefs.rate) || 1.0;
+
+  const finish = () => {
+    voiceRuntime.speaking = false;
+    voiceRuntime.lastSpokenAt = Date.now();
+    if (voiceRuntime.pausedBySpeech && voiceRuntime.desiredLive) {
+      voiceRuntime.pausedBySpeech = false;
+      startRecognitionLoop();
+    } else if (dom.voiceStatus) {
+      dom.voiceStatus.textContent = state.liveActive ? "Voice: listening..." : "Voice: idle";
+    }
+    onDone?.();
+  };
+
+  utter.onend = finish;
+  utter.onerror = finish;
+  speechSynthesis.speak(utter);
+};
+
+function startRecognitionLoop() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: unsupported browser";
+    return;
+  }
+  if (voiceRuntime.speaking || state.busy) return;
+
+  const rec = new SR();
+  rec.lang = state.voicePrefs.lang || "en-US";
+  rec.interimResults = false;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+
+  rec.onstart = () => {
+    state.liveActive = true;
+    if (dom.liveToggleBtn) {
+      dom.liveToggleBtn.textContent = "Live: On";
+      dom.liveToggleBtn.setAttribute("aria-pressed", "true");
+    }
+    if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: listening...";
+  };
+
+  rec.onresult = (ev) => {
+    const transcript = (ev.results?.[0]?.[0]?.transcript || "").trim();
+    if (!transcript || !dom.promptInput) return;
+    if (Date.now() - voiceRuntime.lastSpokenAt < 500) return;
+
+    dom.promptInput.value = transcript;
+    autoResizePrompt();
+    sendMessage({ fromVoice: true });
+  };
+
+  rec.onerror = (ev) => {
+    if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+      stopLiveVoice();
+      setStatus("Microphone permission denied.");
+      return;
+    }
+    if (ev?.error === "no-speech" && voiceRuntime.desiredLive && !state.busy && !voiceRuntime.speaking) {
+      setTimeout(() => voiceRuntime.desiredLive && startRecognitionLoop(), 250);
+    }
+  };
+
+  rec.onend = () => {
+    state.liveActive = false;
+    if (voiceRuntime.desiredLive && !voiceRuntime.speaking && !state.busy && !voiceRuntime.pausedBySpeech) {
+      setTimeout(() => voiceRuntime.desiredLive && startRecognitionLoop(), 250);
+    } else if (!voiceRuntime.desiredLive && dom.voiceStatus) {
+      dom.voiceStatus.textContent = "Voice: idle";
+    }
+  };
+
+  state.recognition = rec;
+  try {
+    rec.start();
+  } catch {}
+}
+
+function toggleLiveVoice() {
+  if (voiceRuntime.desiredLive || state.liveActive) {
+    stopLiveVoice();
+    return;
+  }
+  voiceRuntime.desiredLive = true;
+  startRecognitionLoop();
+}
 
 const resetToFreshSessionForUser = (user) => {
   const saved = readJson(getUserSessionsKey(user), []);
@@ -743,16 +876,6 @@ async function shareMessage(message) {
     setStatus("Share not supported in this browser.");
   }
 }
-
-const speakText = (text) => {
-  if (!("speechSynthesis" in window)) return;
-  speechSynthesis.cancel();
-  const u = Object.assign(new SpeechSynthesisUtterance(text), {
-    lang: state.voicePrefs.lang || "en-US",
-    rate: Number(state.voicePrefs.rate) || 1.0,
-  });
-  speechSynthesis.speak(u);
-};
 
 async function regenerateAssistantMessage(session, msgIndex) {
   if (state.busy) return;
@@ -1149,11 +1272,18 @@ async function handleFileSelection(files) {
   }
 }
 
-async function sendMessage() {
+async function sendMessage({ fromVoice = false } = {}) {
   if (state.busy) return;
   const s = getActiveSession();
   const text = (dom.promptInput?.value || "").trim();
-  if (!text && !s.files.length) return;
+  const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
+  const attachments = s.files
+    .filter((f) => !f.file_id && f.data_base64)
+    .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
+
+  if (!text && !fileIds.length && !attachments.length && !s.documentContext) {
+    return setStatus("Attach a readable file or enter a prompt.");
+  }
 
   const history = buildHistoryPayload(s);
   if (!s.messages.length && text) s.title = text.slice(0, 48);
@@ -1174,10 +1304,6 @@ async function sendMessage() {
     dom.promptInput.value = "";
     autoResizePrompt();
   }
-  const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
-  const attachments = s.files
-    .filter((f) => !f.file_id && f.data_base64)
-    .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
   renderSessions();
   renderChat();
 
@@ -1277,7 +1403,11 @@ async function sendMessage() {
     s.updatedAt = new Date().toISOString();
     saveSessions();
     renderChat();
-    if (state.voicePrefs.autoSpeak && bot.content) speakText(bot.content);
+    if ((state.voicePrefs.autoSpeak || fromVoice) && bot.content && !bot.content.startsWith("Error:")) {
+      speakText(bot.content);
+    } else if (voiceRuntime.desiredLive && !voiceRuntime.speaking) {
+      startRecognitionLoop();
+    }
   }
 }
 
@@ -1298,39 +1428,14 @@ function exportSession(format) {
   downloadBlob(content, `${base}.${format}`, type);
 }
 
-function toggleLiveVoice() {
-  if (state.liveActive) return stopLiveVoice();
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return void (dom.voiceStatus && (dom.voiceStatus.textContent = "Voice: unsupported browser"));
-  const rec = new SR();
-  rec.lang = state.voicePrefs.lang || "en-US";
-  rec.onresult = (ev) => {
-    const t = ev.results?.[0]?.[0]?.transcript || "";
-    if (t && dom.promptInput) {
-      dom.promptInput.value = t;
-      autoResizePrompt();
-      sendMessage();
-    }
-  };
-  rec.onend = rec.onerror = stopLiveVoice;
-  state.recognition = rec;
-  state.liveActive = true;
-  if (dom.liveToggleBtn) {
-    dom.liveToggleBtn.textContent = "Live: On";
-    dom.liveToggleBtn.setAttribute("aria-pressed", "true");
-  }
-  if (dom.voiceStatus) dom.voiceStatus.textContent = "Voice: listening...";
-  rec.start();
-}
-
-async function refreshAdminUsers() {
+function refreshAdminUsers() {
   if (!dom.adminUsersBody) return;
-  try {
-    const data = await apiFetch("/admin/users");
-    const users = Array.isArray(data) ? data : data.users || [];
-    dom.adminUsersBody.innerHTML = users
-      .map(
-        (u) => `
+  apiFetch("/admin/users")
+    .then((data) => {
+      const users = Array.isArray(data) ? data : data.users || [];
+      dom.adminUsersBody.innerHTML = users
+        .map(
+          (u) => `
       <tr data-user-id="${escapeHtml(u.id ?? "")}">
         <td>${escapeHtml(u.id ?? "")}</td>
         <td>${escapeHtml(u.email ?? "")}</td>
@@ -1341,38 +1446,39 @@ async function refreshAdminUsers() {
         <td><input class="adm-img-lim" type="number" value="${escapeHtml(u.daily_image_limit ?? u.img_per_day ?? "")}" /></td>
         <td><button type="button" class="pill-btn adm-save">Save</button></td>
       </tr>`
-      )
-      .join("");
+        )
+        .join("");
 
-    dom.adminUsersBody.querySelectorAll(".adm-save").forEach((btn) => {
-      btn.onclick = async () => {
-        const tr = btn.closest("tr");
-        const id = tr?.dataset.userId;
-        if (!id) return;
-        btn.disabled = true;
-        try {
-          await apiFetch(`/admin/users/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            retries: 0,
-            body: {
-              role: tr.querySelector(".adm-role")?.value?.trim() || "user",
-              is_active: Boolean(tr.querySelector(".adm-active")?.checked),
-              can_image: Boolean(tr.querySelector(".adm-img")?.checked),
-              daily_chat_limit: Number(tr.querySelector(".adm-chat-lim")?.value) || 0,
-              daily_image_limit: Number(tr.querySelector(".adm-img-lim")?.value) || 0,
-            },
-          });
-          setStatus(`Saved user ${id}.`);
-        } catch (err) {
-          setStatus(`Save failed: ${formatError(err)}`);
-        } finally {
-          btn.disabled = false;
-        }
-      };
+      dom.adminUsersBody.querySelectorAll(".adm-save").forEach((btn) => {
+        btn.onclick = async () => {
+          const tr = btn.closest("tr");
+          const id = tr?.dataset.userId;
+          if (!id) return;
+          btn.disabled = true;
+          try {
+            await apiFetch(`/admin/users/${encodeURIComponent(id)}`, {
+              method: "PATCH",
+              retries: 0,
+              body: {
+                role: tr.querySelector(".adm-role")?.value?.trim() || "user",
+                is_active: Boolean(tr.querySelector(".adm-active")?.checked),
+                can_image: Boolean(tr.querySelector(".adm-img")?.checked),
+                daily_chat_limit: Number(tr.querySelector(".adm-chat-lim")?.value) || 0,
+                daily_image_limit: Number(tr.querySelector(".adm-img-lim")?.value) || 0,
+              },
+            });
+            setStatus(`Saved user ${id}.`);
+          } catch (err) {
+            setStatus(`Save failed: ${formatError(err)}`);
+          } finally {
+            btn.disabled = false;
+          }
+        };
+      });
+    })
+    .catch((err) => {
+      dom.adminUsersBody.innerHTML = `<tr><td colspan="8">${escapeHtml(formatError(err) || "Failed to load users")}</td></tr>`;
     });
-  } catch (err) {
-    dom.adminUsersBody.innerHTML = `<tr><td colspan="8">${escapeHtml(formatError(err) || "Failed to load users")}</td></tr>`;
-  }
 }
 
 function bindEvents() {
@@ -1395,7 +1501,7 @@ function bindEvents() {
 
   dom.adminBtn?.addEventListener("click", async () => {
     dom.adminPanel?.classList.toggle("hidden");
-    if (!dom.adminPanel?.classList.contains("hidden")) await refreshAdminUsers();
+    if (!dom.adminPanel?.classList.contains("hidden")) refreshAdminUsers();
   });
   dom.refreshUsersBtn?.addEventListener("click", refreshAdminUsers);
 
@@ -1438,7 +1544,7 @@ function bindEvents() {
   dom.exportJsonBtn?.addEventListener("click", () => exportSession("json"));
   dom.expCsv?.addEventListener("click", () => exportSession("csv"));
 
-  dom.sendBtn?.addEventListener("click", sendMessage);
+  dom.sendBtn?.addEventListener("click", () => sendMessage());
   dom.promptInput?.addEventListener("input", autoResizePrompt);
   dom.promptInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
