@@ -717,7 +717,7 @@ const setUiMode = (m) => {
     dom.promptInput.placeholder =
       state.uiMode === "task"
         ? "Describe a structured task, checklist, or export... (or type /)"
-        : "Ask Gezahegn AI anything... (or type / for commands)";
+        : "Ask Gezehegn AI anything... (or type / for commands)";
   }
 };
 
@@ -1115,7 +1115,7 @@ function saveMessageAsDoc(message, sessionTitle = "reply") {
   downloadBlob(`\ufeff${html}`, `${base}.doc`, "application/msword;charset=utf-8");
 }
 
-function printMessageAsPdf(message, sessionTitle = "Gezahegn AI Reply") {
+function printMessageAsPdf(message, sessionTitle = "Gezehegn AI Reply") {
   const win = window.open("", "_blank", "width=820,height=700");
   if (!win) return print();
   const bodyHtml =
@@ -1134,7 +1134,7 @@ async function shareMessage(message) {
   const text = message.content || "";
   if (navigator.share) {
     try {
-      await navigator.share({ title: "Gezahegn AI", text });
+      await navigator.share({ title: "Gezehegn AI", text });
       setStatus("Shared.");
       return;
     } catch (err) {
@@ -1261,7 +1261,7 @@ function renderChat() {
     const m = msgs[idx];
     const bubble = document.createElement("div");
     bubble.className = `msg ${m.role === "user" ? "user" : "bot"}`;
-    bubble.innerHTML = `<div class="meta">${m.role === "user" ? "You" : "Gezahegn AI"}</div><div class="body"></div>`;
+    bubble.innerHTML = `<div class="meta">${m.role === "user" ? "You" : "Gezehegn AI"}</div><div class="body"></div>`;
     renderMessageBody(bubble.querySelector(".body"), m);
 
     if (m.role !== "user") {
@@ -1873,7 +1873,7 @@ function exportSession(format) {
   const map = {
     json: [JSON.stringify(s, null, 2), "application/json"],
     md: [
-      s.messages.map((m) => `### ${m.role === "user" ? "You" : "Gezahegn AI"}\n\n${m.content}`).join("\n\n---\n\n"),
+      s.messages.map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`).join("\n\n---\n\n"),
       "text/markdown;charset=utf-8",
     ],
     csv: [["role,content", ...s.messages.map((m) => `${esc(m.role)},${esc(m.content)}`)].join("\n"), "text/csv;charset=utf-8"],
