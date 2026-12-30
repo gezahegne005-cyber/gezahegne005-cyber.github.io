@@ -23,6 +23,24 @@ const STREAM_RENDER_INTERVAL_MS = 45;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const $ = (id) => document.getElementById(id);
 
+const MODEL_ALLOWLIST = new Set([
+  "gemini-3.5-flash-lite",
+  "gemini-helium",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+]);
+
+const MODEL_FALLBACKS = [
+  "gemini-3.5-flash-lite",
+  "gemini-helium",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen",
+  "gemini-4-neon",
+  "gemini-4-carbon",
+];
+
 const DEPTH_CONFIG = {
   fast: {
     model: "gemini-3.5-flash-lite",
@@ -153,6 +171,7 @@ const dom = {
   sendBtn: $("sendBtn"),
   micBtn: $("micBtn"),
   aiMode: $("aiMode"),
+  modelSelect: $("modelSelect"),
   attachBtn: $("attachBtn") || $("plusBtn") || $("uploadBtn"),
   fileInput: $("fileInput"),
   chips: $("activeChips") || $("chips"),
@@ -189,6 +208,7 @@ const state = {
   mode: "login",
   uiMode: "chat",
   depth: "fast", // "fast" (fastest) | "balanced" | "deep"
+  selectedModel: "",
   token: initialToken,
   user: initialUser,
   sessions: Array.isArray(initialSessions) ? initialSessions : [],
@@ -207,6 +227,19 @@ const voiceRuntime = {
   pausedBySpeech: false,
   desiredLive: false,
   lastSpokenAt: 0,
+};
+
+const resolveModelForRequest = () => {
+  if (state.selectedModel && MODEL_ALLOWLIST.has(state.selectedModel)) {
+    return state.selectedModel;
+  }
+  const cfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.fast;
+  return MODEL_ALLOWLIST.has(cfg.model) ? cfg.model : "gemini-3.5-flash-lite";
+};
+
+const getModelCandidates = (primaryModel) => {
+  const list = [primaryModel, ...MODEL_FALLBACKS].filter((m) => MODEL_ALLOWLIST.has(m));
+  return [...new Set(list)];
 };
 
 const autoResizePrompt = () => {
@@ -306,6 +339,23 @@ const buildHistoryPayload = (session, limit = MAX_HISTORY_TURNS) =>
       role: m.role === "assistant" ? "assistant" : "user",
       content: m.content.slice(0, 3000),
     }));
+
+const buildSessionPayloadFiles = (session) => {
+  const fileIds = [];
+  const attachments = [];
+  for (const f of session.files || []) {
+    if (f.file_id) fileIds.push(f.file_id);
+    else if (f.data_base64) {
+      attachments.push({
+        name: f.name,
+        mime_type: f.mime_type,
+        size: f.size,
+        data_base64: f.data_base64,
+      });
+    }
+  }
+  return { fileIds, attachments };
+};
 
 /* === Sources Panel & Cards === */
 function setSourcesPanelOpen(open) {
@@ -568,8 +618,10 @@ const setUiMode = (m) => {
 
 const setDepth = (d) => {
   state.depth = DEPTH_CONFIG[d] ? d : "fast";
+  state.selectedModel = "";
   const cfg = DEPTH_CONFIG[state.depth];
-  setStatus(`Depth: ${state.depth} (${cfg.model})`);
+  if (dom.modelSelect) dom.modelSelect.value = cfg.model;
+  setStatus(`Depth: ${state.depth} (${resolveModelForRequest()})`);
 };
 
 const syncVisibility = () => {
@@ -857,6 +909,7 @@ async function handleAuthSubmit(e) {
     await syncCurrentUser();
     syncVisibility();
     resetToFreshSessionForUser(state.user);
+    fetch(`${BASE_URL}/health`).catch(() => {});
   } catch (err) {
     setAuthError(formatError(err) || "Authentication failed.");
   } finally {
@@ -1023,32 +1076,42 @@ async function regenerateAssistantMessage(session, msgIndex) {
   setStatus("Regenerating...");
   try {
     const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.fast;
-    const fileIds = (session.files || []).filter((f) => f.file_id).map((f) => f.file_id);
-    const attachments = (session.files || [])
-      .filter((f) => !f.file_id && f.data_base64)
-      .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
+    const { fileIds, attachments } = buildSessionPayloadFiles(session);
     const sources = Array.isArray(session.sources) ? session.sources : [];
-    const data = await apiFetch("/chat", {
-      method: "POST",
-      retries: 0,
-      body: {
-        prompt: promptText,
-        history,
-        document_context: session.documentContext || null,
-        ...getClientTimeMeta(),
-        model: depthCfg.model,
-        max_output_tokens: depthCfg.max_output_tokens,
-        save_file: false,
-        personal_mode: Boolean(dom.personalToggle?.checked),
-        web_search: Boolean(dom.webSearchToggle?.checked),
-        mode: dom.aiMode?.value || "general",
-        output_format: state.uiMode === "task" ? "task" : "text",
-        skill_instruction: depthCfg.skill_instruction,
-        attachments,
-        file_ids: fileIds,
-        sources,
-      },
-    });
+    const candidates = getModelCandidates(resolveModelForRequest());
+    let data = null;
+    let lastErr = null;
+
+    for (const modelName of candidates) {
+      try {
+        data = await apiFetch("/chat", {
+          method: "POST",
+          retries: 0,
+          body: {
+            prompt: promptText,
+            history,
+            document_context: session.documentContext || null,
+            ...getClientTimeMeta(),
+            model: modelName,
+            max_output_tokens: depthCfg.max_output_tokens,
+            save_file: false,
+            personal_mode: Boolean(dom.personalToggle?.checked),
+            web_search: Boolean(dom.webSearchToggle?.checked),
+            mode: dom.aiMode?.value || "general",
+            output_format: state.uiMode === "task" ? "task" : "text",
+            skill_instruction: depthCfg.skill_instruction,
+            attachments,
+            file_ids: fileIds,
+            sources,
+          },
+        });
+        break;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (!data) throw lastErr || new Error("Regeneration failed.");
+
     const reply = data.reply || data.response || data.answer;
     const nextContent = typeof reply === "string" ? reply : formatError(reply || data);
     target.versions = [...priorVersions, nextContent];
@@ -1473,16 +1536,73 @@ function handleSlashCommand(rawText, session) {
   return false;
 }
 
+async function streamWithModel(modelName, basePayload, bot, ctrl, startedAt, flushStreamText) {
+  const res = await fetch(`${BASE_URL}/chat/stream`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
+    },
+    body: JSON.stringify({ ...basePayload, model: modelName }),
+    signal: ctrl.signal,
+  });
+
+  if (res.status === 401) {
+    signOut("Session expired. Please sign in again.");
+    throw new Error("Session expired.");
+  }
+  if (!res.ok || !res.body) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(errText || `Request failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let streamedText = "";
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      if (!line.startsWith("data: ")) continue;
+      const raw = line.slice(6).trim();
+      if (!raw || raw === "[DONE]") continue;
+      let evt = null;
+      try {
+        evt = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (evt.error) throw new Error(evt.error);
+      if (Array.isArray(evt.sources_detail)) {
+        bot.sources_detail = evt.sources_detail;
+        syncSourcesPanel(evt.sources_detail);
+      }
+      if (evt.delta) {
+        streamedText += evt.delta;
+        bot.content = streamedText;
+        const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+        const words = streamedText.trim().split(/\s+/).filter(Boolean).length;
+        setStatus(`${modelName} · ${elapsed}s · ${words}w`);
+        flushStreamText(false);
+      }
+    }
+  }
+  return streamedText;
+}
+
 async function sendMessage({ fromVoice = false } = {}) {
   if (state.busy) return;
   const s = getActiveSession();
   const text = (dom.promptInput?.value || "").trim();
   if (text.startsWith("/") && handleSlashCommand(text, s)) return;
 
-  const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
-  const attachments = s.files
-    .filter((f) => !f.file_id && f.data_base64)
-    .map(({ name, mime_type, size, data_base64 }) => ({ name, mime_type, size, data_base64 }));
+  const { fileIds, attachments } = buildSessionPayloadFiles(s);
 
   if (!text && !fileIds.length && !attachments.length && !s.documentContext) {
     return setStatus("Attach a readable file or enter a prompt.");
@@ -1515,8 +1635,9 @@ async function sendMessage({ fromVoice = false } = {}) {
   syncSendButton();
 
   const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.fast;
+  const candidates = getModelCandidates(resolveModelForRequest());
   const startedAt = Date.now();
-  setStatus(`Streaming (${state.depth}) · 0.0s`);
+  setStatus(`Streaming (${candidates[0]}) · 0.0s`);
   let rafId = null;
   let lastRenderAt = 0;
 
@@ -1535,12 +1656,11 @@ async function sendMessage({ fromVoice = false } = {}) {
   };
 
   try {
-    const reqBody = {
+    const basePayload = {
       prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
       history,
       document_context: s.documentContext || null,
       ...getClientTimeMeta(),
-      model: depthCfg.model,
       max_output_tokens: depthCfg.max_output_tokens,
       save_file: false,
       personal_mode: Boolean(dom.personalToggle?.checked),
@@ -1553,66 +1673,27 @@ async function sendMessage({ fromVoice = false } = {}) {
       sources,
     };
 
-    const res = await fetch(`${BASE_URL}/chat/stream`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
-      },
-      body: JSON.stringify(reqBody),
-      signal: ctrl.signal,
-    });
-
-    if (res.status === 401) {
-      signOut("Session expired. Please sign in again.");
-      throw new Error("Session expired.");
-    }
-    if (!res.ok || !res.body) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(errText || `Request failed (${res.status})`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let streamedText = "";
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-
-      for (const line of lines) {
-        if (!line.startsWith("data: ")) continue;
-        const raw = line.slice(6).trim();
-        if (!raw || raw === "[DONE]") continue;
-        let evt = null;
-        try {
-          evt = JSON.parse(raw);
-        } catch {
-          continue;
-        }
-        if (evt.error) throw new Error(evt.error);
-        if (Array.isArray(evt.sources_detail)) {
-          bot.sources_detail = evt.sources_detail;
-          syncSourcesPanel(evt.sources_detail);
-        }
-        if (evt.delta) {
-          streamedText += evt.delta;
-          bot.content = streamedText;
-          const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
-          const words = streamedText.trim().split(/\s+/).filter(Boolean).length;
-          setStatus(`Streaming (${state.depth}) · ${elapsed}s · ${words}w`);
-          flushStreamText(false);
+    let lastErr = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const modelName = candidates[i];
+      try {
+        streamedText = await streamWithModel(modelName, basePayload, bot, ctrl, startedAt, flushStreamText);
+        lastErr = null;
+        break;
+      } catch (err) {
+        if (err?.name === "AbortError") throw err;
+        lastErr = err;
+        if (i < candidates.length - 1) {
+          setStatus(`Fallback to ${candidates[i + 1]}...`);
         }
       }
     }
+    if (lastErr) throw lastErr;
 
     if (rafId) cancelAnimationFrame(rafId);
     if (!bot.content || bot.content === "Thinking...") {
-      bot.content = "Empty response.";
+      bot.content = streamedText || "Empty response.";
     }
     bot.versions = [bot.content];
     bot.versionIndex = 0;
@@ -1731,6 +1812,15 @@ function bindEvents() {
   dom.modeChatBtn?.addEventListener("click", () => setUiMode("chat"));
   dom.modeTaskBtn?.addEventListener("click", () => setUiMode("task"));
   dom.statusActionBtn?.addEventListener("click", createNewSession);
+
+  if (dom.modelSelect) {
+    dom.modelSelect.value = resolveModelForRequest();
+    dom.modelSelect.addEventListener("change", () => {
+      const val = dom.modelSelect.value;
+      state.selectedModel = MODEL_ALLOWLIST.has(val) ? val : "";
+      setStatus(`Model: ${resolveModelForRequest()}`);
+    });
+  }
 
   dom.toggleSourcesBtn?.addEventListener("click", () => {
     const isOpen = dom.sourcesPanel && !dom.sourcesPanel.classList.contains("hidden");
