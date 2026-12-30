@@ -174,6 +174,7 @@ const state = {
   activeSessionId: initialToken ? localStorage.getItem(getUserActiveKey(initialUser)) || "" : "",
   readingFiles: false,
   busy: false,
+  streamController: null,
   eventsBound: false,
   voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
   recognition: null,
@@ -201,6 +202,19 @@ const setAuthError = (m) => {
 };
 const setServerStatus = (m) => {
   if (dom.serverStatus) dom.serverStatus.textContent = m || "";
+};
+
+const syncSendButton = () => {
+  if (!dom.sendBtn) return;
+  if (state.busy && state.streamController) {
+    dom.sendBtn.disabled = false;
+    dom.sendBtn.textContent = "Stop";
+    dom.sendBtn.title = "Stop generating";
+  } else {
+    dom.sendBtn.disabled = state.busy;
+    dom.sendBtn.textContent = "Send";
+    dom.sendBtn.title = "Send message";
+  }
 };
 
 const saveSessions = () => {
@@ -401,6 +415,76 @@ function syncSourcesPanel(items = []) {
   dom.sourcesPanelBody.appendChild(buildSourceCardsElement(items));
 }
 
+function enhanceCodeBlocks(container) {
+  container.querySelectorAll("pre").forEach((pre) => {
+    if (pre.dataset.enhanced === "1") return;
+    pre.dataset.enhanced = "1";
+    const codeEl = pre.querySelector("code");
+    const rawCode = codeEl ? codeEl.textContent || "" : pre.textContent || "";
+    const langMatch = (codeEl?.className || "").match(/language-([\w-]+)/i);
+    const lang = (langMatch?.[1] || "code").toLowerCase();
+
+    const bar = document.createElement("div");
+    bar.className = "code-toolbar";
+    bar.style.cssText = "display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:12px;";
+
+    const tag = document.createElement("span");
+    tag.textContent = lang;
+    tag.style.opacity = "0.75";
+    bar.appendChild(tag);
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "pill-btn";
+    copyBtn.textContent = "Copy";
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(rawCode);
+        setStatus("Copied code.");
+      } catch {
+        setStatus("Copy failed.");
+      }
+    };
+    bar.appendChild(copyBtn);
+
+    const wrapBtn = document.createElement("button");
+    wrapBtn.type = "button";
+    wrapBtn.className = "pill-btn";
+    wrapBtn.textContent = "Wrap";
+    wrapBtn.onclick = () => {
+      const wrapped = pre.style.whiteSpace === "pre-wrap";
+      pre.style.whiteSpace = wrapped ? "pre" : "pre-wrap";
+      wrapBtn.textContent = wrapped ? "Wrap" : "Unwrap";
+    };
+    bar.appendChild(wrapBtn);
+
+    if (lang === "html" || lang === "svg") {
+      const runBtn = document.createElement("button");
+      runBtn.type = "button";
+      runBtn.className = "pill-btn";
+      runBtn.textContent = "Preview";
+      runBtn.onclick = () => {
+        let frame = pre.nextElementSibling;
+        if (frame?.classList?.contains("code-preview-frame")) {
+          frame.remove();
+          runBtn.textContent = "Preview";
+          return;
+        }
+        frame = document.createElement("iframe");
+        frame.className = "code-preview-frame";
+        frame.sandbox = "allow-scripts";
+        frame.style.cssText = "width:100%;height:220px;border:1px solid #cbd5e1;border-radius:8px;margin-top:6px;background:#fff;";
+        frame.srcdoc = lang === "svg" ? `<div style="display:grid;place-items:center;height:100%;">${rawCode}</div>` : rawCode;
+        pre.after(frame);
+        runBtn.textContent = "Hide";
+      };
+      bar.appendChild(runBtn);
+    }
+
+    pre.prepend(bar);
+  });
+}
+
 function renderMessageBody(container, message) {
   const raw = message.content || "";
   if (message.role === "user") {
@@ -419,6 +503,8 @@ function renderMessageBody(container, message) {
   } catch {
     container.textContent = normalized;
   }
+
+  enhanceCodeBlocks(container);
 
   if (window.renderMathInElement) {
     try {
@@ -453,8 +539,8 @@ const setUiMode = (m) => {
   if (dom.promptInput) {
     dom.promptInput.placeholder =
       state.uiMode === "task"
-        ? "Describe a structured task, checklist, or export..."
-        : "Ask Gezehegn AI anything...";
+        ? "Describe a structured task, checklist, or export... (or type /)"
+        : "Ask Gezehegn AI anything... (or type / for commands)";
   }
 };
 
@@ -891,13 +977,20 @@ async function regenerateAssistantMessage(session, msgIndex) {
   const history = buildHistoryPayload(session).slice(0, -1);
   const target = session.messages[msgIndex];
   if (!target) return;
+
+  const priorVersions = Array.isArray(target.versions) && target.versions.length
+    ? [...target.versions]
+    : target.content && target.content !== "Thinking..."
+      ? [target.content]
+      : [];
+
   target.content = "Thinking...";
   session.updatedAt = new Date().toISOString();
   saveSessions();
   renderChat();
 
   state.busy = true;
-  if (dom.sendBtn) dom.sendBtn.disabled = true;
+  syncSendButton();
   setStatus("Regenerating...");
   try {
     const fileIds = (session.files || []).filter((f) => f.file_id).map((f) => f.file_id);
@@ -927,7 +1020,10 @@ async function regenerateAssistantMessage(session, msgIndex) {
       },
     });
     const reply = data.reply || data.response || data.answer;
-    target.content = typeof reply === "string" ? reply : formatError(reply || data);
+    const nextContent = typeof reply === "string" ? reply : formatError(reply || data);
+    target.versions = [...priorVersions, nextContent];
+    target.versionIndex = target.versions.length - 1;
+    target.content = nextContent;
     target.sources_detail = Array.isArray(data.sources_detail) ? data.sources_detail : [];
     target.sources = sources;
     setStatus("Ready.");
@@ -936,7 +1032,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
     setStatus("Error.");
   } finally {
     state.busy = false;
-    if (dom.sendBtn) dom.sendBtn.disabled = false;
+    syncSendButton();
     session.updatedAt = new Date().toISOString();
     saveSessions();
     renderChat();
@@ -983,6 +1079,26 @@ function renderChat() {
         b.onclick = onClick;
         return b;
       };
+
+      if (Array.isArray(m.versions) && m.versions.length > 1) {
+        const cur = Number.isInteger(m.versionIndex) ? m.versionIndex : m.versions.length - 1;
+        const prevBtn = mkBtn("‹", "Previous version", false, () => {
+          m.versionIndex = Math.max(0, cur - 1);
+          m.content = m.versions[m.versionIndex];
+          saveSessions();
+          renderChat();
+        });
+        const verLabel = document.createElement("span");
+        verLabel.className = "msg-ver";
+        verLabel.textContent = `v${cur + 1}/${m.versions.length}`;
+        const nextBtn = mkBtn("›", "Next version", false, () => {
+          m.versionIndex = Math.min(m.versions.length - 1, cur + 1);
+          m.content = m.versions[m.versionIndex];
+          saveSessions();
+          renderChat();
+        });
+        actions.append(prevBtn, verLabel, nextBtn);
+      }
 
       const likeBtn = mkBtn("👍", "Good response", m.feedback === "up", () => {
         m.feedback = m.feedback === "up" ? null : "up";
@@ -1272,10 +1388,52 @@ async function handleFileSelection(files) {
   }
 }
 
+function handleSlashCommand(rawText, session) {
+  const cmd = rawText.trim().toLowerCase();
+  if (cmd === "/new") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    createNewSession();
+    return true;
+  }
+  if (cmd === "/clear") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    session.messages = [];
+    session.updatedAt = new Date().toISOString();
+    saveSessions();
+    renderChat();
+    setStatus("Cleared chat.");
+    return true;
+  }
+  if (cmd === "/sources") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    setSourcesPanelOpen(true);
+    return true;
+  }
+  if (cmd === "/export-md") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    exportSession("md");
+    return true;
+  }
+  if (cmd === "/redo") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    for (let i = session.messages.length - 1; i >= 0; i--) {
+      if (session.messages[i]?.role === "assistant") {
+        regenerateAssistantMessage(session, i);
+        return true;
+      }
+    }
+    setStatus("No assistant reply to redo.");
+    return true;
+  }
+  return false;
+}
+
 async function sendMessage({ fromVoice = false } = {}) {
   if (state.busy) return;
   const s = getActiveSession();
   const text = (dom.promptInput?.value || "").trim();
+  if (text.startsWith("/") && handleSlashCommand(text, s)) return;
+
   const fileIds = s.files.filter((f) => f.file_id).map((f) => f.file_id);
   const attachments = s.files
     .filter((f) => !f.file_id && f.data_base64)
@@ -1307,9 +1465,13 @@ async function sendMessage({ fromVoice = false } = {}) {
   renderSessions();
   renderChat();
 
+  const ctrl = new AbortController();
   state.busy = true;
-  if (dom.sendBtn) dom.sendBtn.disabled = true;
-  setStatus("Streaming...");
+  state.streamController = ctrl;
+  syncSendButton();
+
+  const startedAt = Date.now();
+  setStatus("Streaming · 0.0s");
   try {
     const reqBody = {
       prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
@@ -1336,6 +1498,7 @@ async function sendMessage({ fromVoice = false } = {}) {
         ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
       },
       body: JSON.stringify(reqBody),
+      signal: ctrl.signal,
     });
 
     if (res.status === 401) {
@@ -1377,6 +1540,9 @@ async function sendMessage({ fromVoice = false } = {}) {
         if (evt.delta) {
           streamedText += evt.delta;
           bot.content = streamedText;
+          const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+          const words = streamedText.trim().split(/\s+/).filter(Boolean).length;
+          setStatus(`Streaming · ${elapsed}s · ${words}w`);
           const lastBotBody = dom.chatScroll?.lastElementChild?.querySelector(".body");
           if (lastBotBody) {
             renderMessageBody(lastBotBody, bot);
@@ -1389,17 +1555,30 @@ async function sendMessage({ fromVoice = false } = {}) {
     if (!bot.content || bot.content === "Thinking...") {
       bot.content = "Empty response.";
     }
-    setStatus("Ready.");
+    bot.versions = [bot.content];
+    bot.versionIndex = 0;
+    const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+    setStatus(`Ready · ${elapsed}s`);
   } catch (err) {
-    if (dom.promptInput && !dom.promptInput.value) {
-      dom.promptInput.value = prevPrompt;
-      autoResizePrompt();
+    if (err?.name === "AbortError") {
+      if (!bot.content || bot.content === "Thinking...") {
+        bot.content = "Generation stopped.";
+      } else {
+        bot.content = `${bot.content}\n\n*(Stopped)*`;
+      }
+      setStatus("Stopped.");
+    } else {
+      if (dom.promptInput && !dom.promptInput.value) {
+        dom.promptInput.value = prevPrompt;
+        autoResizePrompt();
+      }
+      bot.content = `Error: ${formatError(err)}`;
+      setStatus("Error.");
     }
-    bot.content = `Error: ${formatError(err)}`;
-    setStatus("Error.");
   } finally {
     state.busy = false;
-    if (dom.sendBtn) dom.sendBtn.disabled = false;
+    state.streamController = null;
+    syncSendButton();
     s.updatedAt = new Date().toISOString();
     saveSessions();
     renderChat();
@@ -1527,6 +1706,20 @@ function bindEvents() {
     }
   });
 
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      hideOpenPanels();
+      if (state.busy && state.streamController) state.streamController.abort();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openDrawer();
+      dom.sessionSearch?.focus();
+    } else if (e.altKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      createNewSession();
+    }
+  });
+
   dom.newChatBtn?.addEventListener("click", createNewSession);
   dom.clearBtn?.addEventListener("click", () => {
     const s = getActiveSession();
@@ -1544,7 +1737,13 @@ function bindEvents() {
   dom.exportJsonBtn?.addEventListener("click", () => exportSession("json"));
   dom.expCsv?.addEventListener("click", () => exportSession("csv"));
 
-  dom.sendBtn?.addEventListener("click", () => sendMessage());
+  dom.sendBtn?.addEventListener("click", () => {
+    if (state.busy && state.streamController) {
+      state.streamController.abort();
+      return;
+    }
+    sendMessage();
+  });
   dom.promptInput?.addEventListener("input", autoResizePrompt);
   dom.promptInput?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
