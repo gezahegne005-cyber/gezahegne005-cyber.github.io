@@ -1820,7 +1820,9 @@ async function sendMessage({ fromVoice = false } = {}) {
         if (err?.name === "AbortError") throw err;
         lastErr = err;
         if (i < candidates.length - 1) {
+          const waitMs = /503|overloaded|unavailable/i.test(String(err?.message || "")) ? 900 : 250;
           setStatus(`Fallback to ${candidates[i + 1]}...`);
+          await sleep(waitMs);
         }
       }
     }
