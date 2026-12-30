@@ -17,10 +17,27 @@ const BASE_URL = (
 
 const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /upload
 const MAX_FILES_PER_CHAT = 50;
-const MAX_HISTORY_TURNS = 12;
-const MAX_DOC_CHARS = 12000;
+const MAX_HISTORY_TURNS = 10;
+const MAX_DOC_CHARS = 10000;
+const STREAM_RENDER_INTERVAL_MS = 75;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const $ = (id) => document.getElementById(id);
+
+const DEPTH_CONFIG = {
+  fast: {
+    max_output_tokens: 1024,
+    skill_instruction: "Be concise, fast, and direct.",
+  },
+  balanced: {
+    max_output_tokens: 2048,
+    skill_instruction: "",
+  },
+  deep: {
+    max_output_tokens: 4096,
+    skill_instruction:
+      "Provide a thorough, rigorous analysis: state assumptions, check edge cases, verify math/logic, and include actionable code or steps.",
+  },
+};
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -168,6 +185,7 @@ const initialSessions = initialToken ? readJson(getUserSessionsKey(initialUser),
 const state = {
   mode: "login",
   uiMode: "chat",
+  depth: "balanced", // "fast" | "balanced" | "deep"
   token: initialToken,
   user: initialUser,
   sessions: Array.isArray(initialSessions) ? initialSessions : [],
@@ -473,7 +491,8 @@ function enhanceCodeBlocks(container) {
         frame = document.createElement("iframe");
         frame.className = "code-preview-frame";
         frame.sandbox = "allow-scripts";
-        frame.style.cssText = "width:100%;height:220px;border:1px solid #cbd5e1;border-radius:8px;margin-top:6px;background:#fff;";
+        frame.style.cssText =
+          "width:100%;height:220px;border:1px solid #cbd5e1;border-radius:8px;margin-top:6px;background:#fff;";
         frame.srcdoc = lang === "svg" ? `<div style="display:grid;place-items:center;height:100%;">${rawCode}</div>` : rawCode;
         pre.after(frame);
         runBtn.textContent = "Hide";
@@ -542,6 +561,11 @@ const setUiMode = (m) => {
         ? "Describe a structured task, checklist, or export... (or type /)"
         : "Ask Gezehegn AI anything... (or type / for commands)";
   }
+};
+
+const setDepth = (d) => {
+  state.depth = DEPTH_CONFIG[d] ? d : "balanced";
+  setStatus(`Depth: ${state.depth}`);
 };
 
 const syncVisibility = () => {
@@ -978,11 +1002,12 @@ async function regenerateAssistantMessage(session, msgIndex) {
   const target = session.messages[msgIndex];
   if (!target) return;
 
-  const priorVersions = Array.isArray(target.versions) && target.versions.length
-    ? [...target.versions]
-    : target.content && target.content !== "Thinking..."
-      ? [target.content]
-      : [];
+  const priorVersions =
+    Array.isArray(target.versions) && target.versions.length
+      ? [...target.versions]
+      : target.content && target.content !== "Thinking..."
+        ? [target.content]
+        : [];
 
   target.content = "Thinking...";
   session.updatedAt = new Date().toISOString();
@@ -993,6 +1018,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
   syncSendButton();
   setStatus("Regenerating...");
   try {
+    const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.balanced;
     const fileIds = (session.files || []).filter((f) => f.file_id).map((f) => f.file_id);
     const attachments = (session.files || [])
       .filter((f) => !f.file_id && f.data_base64)
@@ -1007,13 +1033,13 @@ async function regenerateAssistantMessage(session, msgIndex) {
         document_context: session.documentContext || null,
         ...getClientTimeMeta(),
         model: "gemini-3.5-flash-lite",
-        max_output_tokens: 2048,
+        max_output_tokens: depthCfg.max_output_tokens,
         save_file: false,
         personal_mode: Boolean(dom.personalToggle?.checked),
         web_search: Boolean(dom.webSearchToggle?.checked),
         mode: dom.aiMode?.value || "general",
         output_format: state.uiMode === "task" ? "task" : "text",
-        skill_instruction: "",
+        skill_instruction: depthCfg.skill_instruction,
         attachments,
         file_ids: fileIds,
         sources,
@@ -1414,6 +1440,21 @@ function handleSlashCommand(rawText, session) {
     exportSession("md");
     return true;
   }
+  if (cmd === "/fast") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    setDepth("fast");
+    return true;
+  }
+  if (cmd === "/balanced") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    setDepth("balanced");
+    return true;
+  }
+  if (cmd === "/deep") {
+    if (dom.promptInput) dom.promptInput.value = "";
+    setDepth("deep");
+    return true;
+  }
   if (cmd === "/redo") {
     if (dom.promptInput) dom.promptInput.value = "";
     for (let i = session.messages.length - 1; i >= 0; i--) {
@@ -1470,8 +1511,26 @@ async function sendMessage({ fromVoice = false } = {}) {
   state.streamController = ctrl;
   syncSendButton();
 
+  const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.balanced;
   const startedAt = Date.now();
-  setStatus("Streaming · 0.0s");
+  setStatus(`Streaming (${state.depth}) · 0.0s`);
+  let rafId = null;
+  let lastRenderAt = 0;
+
+  const flushStreamText = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastRenderAt < STREAM_RENDER_INTERVAL_MS) return;
+    lastRenderAt = now;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      const lastBotBody = dom.chatScroll?.lastElementChild?.querySelector(".body");
+      if (lastBotBody) {
+        lastBotBody.textContent = bot.content;
+        dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+      }
+    });
+  };
+
   try {
     const reqBody = {
       prompt: text || `Analyze attached file(s): ${names.join(", ")}`,
@@ -1479,13 +1538,13 @@ async function sendMessage({ fromVoice = false } = {}) {
       document_context: s.documentContext || null,
       ...getClientTimeMeta(),
       model: "gemini-3.5-flash-lite",
-      max_output_tokens: 2048,
+      max_output_tokens: depthCfg.max_output_tokens,
       save_file: false,
       personal_mode: Boolean(dom.personalToggle?.checked),
       web_search: Boolean(dom.webSearchToggle?.checked),
       mode: dom.aiMode?.value || "general",
       output_format: state.uiMode === "task" ? "task" : "text",
-      skill_instruction: "",
+      skill_instruction: depthCfg.skill_instruction,
       attachments,
       file_ids: fileIds,
       sources,
@@ -1542,16 +1601,13 @@ async function sendMessage({ fromVoice = false } = {}) {
           bot.content = streamedText;
           const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
           const words = streamedText.trim().split(/\s+/).filter(Boolean).length;
-          setStatus(`Streaming · ${elapsed}s · ${words}w`);
-          const lastBotBody = dom.chatScroll?.lastElementChild?.querySelector(".body");
-          if (lastBotBody) {
-            renderMessageBody(lastBotBody, bot);
-            dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
-          }
+          setStatus(`Streaming (${state.depth}) · ${elapsed}s · ${words}w`);
+          flushStreamText(false);
         }
       }
     }
 
+    if (rafId) cancelAnimationFrame(rafId);
     if (!bot.content || bot.content === "Thinking...") {
       bot.content = "Empty response.";
     }
@@ -1560,6 +1616,7 @@ async function sendMessage({ fromVoice = false } = {}) {
     const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
     setStatus(`Ready · ${elapsed}s`);
   } catch (err) {
+    if (rafId) cancelAnimationFrame(rafId);
     if (err?.name === "AbortError") {
       if (!bot.content || bot.content === "Thinking...") {
         bot.content = "Generation stopped.";
