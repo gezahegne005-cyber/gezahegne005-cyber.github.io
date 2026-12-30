@@ -20,8 +20,20 @@ const MAX_FILES_PER_CHAT = 50;
 const MAX_HISTORY_TURNS = 6;
 const MAX_DOC_CHARS = 6000;
 const STREAM_RENDER_INTERVAL_MS = 45;
+const SCROLL_LOCK_THRESHOLD_PX = 120;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const $ = (id) => document.getElementById(id);
+
+const SLASH_COMMANDS = [
+  { cmd: "/fast", desc: "Switch to Fast model (gemini-3.5-flash-lite)" },
+  { cmd: "/balanced", desc: "Switch to Balanced model (gemini-helium)" },
+  { cmd: "/deep", desc: "Switch to Deep model (gemini-4-neon)" },
+  { cmd: "/redo", desc: "Regenerate the last assistant reply" },
+  { cmd: "/sources", desc: "Open the Sources panel" },
+  { cmd: "/export-md", desc: "Export current chat as Markdown" },
+  { cmd: "/new", desc: "Start a new chat session" },
+  { cmd: "/clear", desc: "Clear messages in the current chat" },
+];
 
 const MODEL_ALLOWLIST = new Set([
   "gemini-3.5-flash-lite",
@@ -190,6 +202,8 @@ const dom = {
   autoSpeakToggle: $("autoSpeakToggle"),
   voiceLangSelect: $("voiceLangSelect"),
   voiceRateInput: $("voiceRateInput"),
+  slashMenu: $("slashMenu"),
+  scrollBottomBtn: $("scrollBottomBtn"),
 };
 
 const getUserKeySuffix = (user = state?.user) => {
@@ -207,7 +221,7 @@ const initialSessions = initialToken ? readJson(getUserSessionsKey(initialUser),
 const state = {
   mode: "login",
   uiMode: "chat",
-  depth: "fast", // "fast" (fastest) | "balanced" | "deep"
+  depth: "fast",
   selectedModel: "",
   token: initialToken,
   user: initialUser,
@@ -220,6 +234,9 @@ const state = {
   voicePrefs: { autoSpeak: true, lang: "en-US", rate: 1.0, ...(readJson(KEYS.voicePrefs, {}) || {}) },
   recognition: null,
   liveActive: false,
+  autoScrollLocked: true,
+  slashIndex: 0,
+  slashFiltered: [],
 };
 
 const voiceRuntime = {
@@ -240,6 +257,93 @@ const resolveModelForRequest = () => {
 const getModelCandidates = (primaryModel) => {
   const list = [primaryModel, ...MODEL_FALLBACKS].filter((m) => MODEL_ALLOWLIST.has(m));
   return [...new Set(list)];
+};
+
+const isNearBottom = () => {
+  const el = dom.chatScroll;
+  if (!el) return true;
+  return el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_LOCK_THRESHOLD_PX;
+};
+
+const syncScrollBottomBtn = () => {
+  if (!dom.scrollBottomBtn || !dom.chatScroll) return;
+  const hasMessages = (getActiveSession().messages || []).length > 0;
+  const show = hasMessages && !isNearBottom();
+  dom.scrollBottomBtn.classList.toggle("hidden", !show);
+};
+
+const ensureUxOverlays = () => {
+  if (!dom.slashMenu && dom.composerCard) {
+    const menu = document.createElement("div");
+    menu.id = "slashMenu";
+    menu.className = "slash-menu hidden";
+    menu.setAttribute("role", "listbox");
+    menu.style.cssText =
+      "position:absolute;left:12px;right:12px;bottom:calc(100% + 8px);z-index:40;background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,0.28);border-radius:14px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,0.28);max-height:260px;overflow:auto;";
+    if (getComputedStyle(dom.composerCard).position === "static") {
+      dom.composerCard.style.position = "relative";
+    }
+    dom.composerCard.appendChild(menu);
+    dom.slashMenu = menu;
+  }
+
+  if (!dom.scrollBottomBtn && dom.chatScroll?.parentElement) {
+    const btn = document.createElement("button");
+    btn.id = "scrollBottomBtn";
+    btn.type = "button";
+    btn.className = "pill-btn scroll-bottom-btn hidden";
+    btn.textContent = "↓ Scroll to bottom";
+    btn.style.cssText =
+      "position:sticky;bottom:12px;margin-left:auto;z-index:20;box-shadow:0 6px 18px rgba(0,0,0,0.2);";
+    btn.onclick = () => {
+      state.autoScrollLocked = true;
+      dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+      syncScrollBottomBtn();
+    };
+    dom.chatScroll.appendChild(btn);
+    dom.scrollBottomBtn = btn;
+  }
+};
+
+const hideSlashMenu = () => {
+  dom.slashMenu?.classList.add("hidden");
+  state.slashFiltered = [];
+  state.slashIndex = 0;
+};
+
+const renderSlashMenu = () => {
+  if (!dom.slashMenu || !dom.promptInput) return;
+  const val = dom.promptInput.value || "";
+  if (!val.startsWith("/") || /\s/.test(val)) {
+    hideSlashMenu();
+    return;
+  }
+  const query = val.toLowerCase();
+  const matches = SLASH_COMMANDS.filter((item) => item.cmd.startsWith(query));
+  if (!matches.length) {
+    hideSlashMenu();
+    return;
+  }
+  state.slashFiltered = matches;
+  state.slashIndex = Math.min(state.slashIndex, matches.length - 1);
+
+  dom.slashMenu.innerHTML = "";
+  matches.forEach((item, idx) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = `slash-item${idx === state.slashIndex ? " active" : ""}`;
+    row.style.cssText = `display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:10px;background:${
+      idx === state.slashIndex ? "rgba(59,130,246,0.22)" : "transparent"
+    };color:inherit;cursor:pointer;font-size:13px;`;
+    row.innerHTML = `<strong>${escapeHtml(item.cmd)}</strong><span style="opacity:0.75;font-size:12px;">${escapeHtml(item.desc)}</span>`;
+    row.onclick = () => {
+      dom.promptInput.value = item.cmd;
+      hideSlashMenu();
+      handleSlashCommand(item.cmd, getActiveSession());
+    };
+    dom.slashMenu.appendChild(row);
+  });
+  dom.slashMenu.classList.remove("hidden");
 };
 
 const autoResizePrompt = () => {
@@ -306,6 +410,7 @@ const hideOpenPanels = () => {
   dom.adminPanel?.classList.add("hidden");
   dom.sourcesPanel?.classList.remove("open");
   dom.sourcesPanel?.classList.add("hidden");
+  hideSlashMenu();
   document.querySelectorAll(".msg-more-menu").forEach((el) => el.classList.add("hidden"));
 };
 
@@ -1134,14 +1239,21 @@ async function regenerateAssistantMessage(session, msgIndex) {
 
 function renderChat() {
   if (!dom.chatScroll) return;
+  ensureUxOverlays();
   const s = getActiveSession();
   const q = (dom.chatSearch?.value || "").trim().toLowerCase();
   const msgs = q ? s.messages.filter((m) => (m.content || "").toLowerCase().includes(q)) : s.messages;
   dom.welcome?.classList.toggle("hidden", msgs.length > 0);
-  dom.chatScroll.innerHTML = "";
+
+  Array.from(dom.chatScroll.children).forEach((child) => {
+    if (child !== dom.welcome && child !== dom.scrollBottomBtn) child.remove();
+  });
+
   if (!msgs.length && dom.welcome) {
     syncSourcesPanel([]);
-    return dom.chatScroll.appendChild(dom.welcome);
+    if (!dom.welcome.parentElement) dom.chatScroll.prepend(dom.welcome);
+    syncScrollBottomBtn();
+    return;
   }
 
   let latestSources = [];
@@ -1279,10 +1391,12 @@ function renderChat() {
       actions.append(likeBtn, dislikeBtn, redoBtn, copyBtn, moreWrap);
       bubble.appendChild(actions);
     }
-    dom.chatScroll.appendChild(bubble);
+    if (dom.scrollBottomBtn) dom.chatScroll.insertBefore(bubble, dom.scrollBottomBtn);
+    else dom.chatScroll.appendChild(bubble);
   }
   syncSourcesPanel(latestSources);
-  dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+  if (state.autoScrollLocked) dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+  syncScrollBottomBtn();
 }
 
 function renderChips() {
@@ -1598,6 +1712,7 @@ async function streamWithModel(modelName, basePayload, bot, ctrl, startedAt, flu
 
 async function sendMessage({ fromVoice = false } = {}) {
   if (state.busy) return;
+  hideSlashMenu();
   const s = getActiveSession();
   const text = (dom.promptInput?.value || "").trim();
   if (text.startsWith("/") && handleSlashCommand(text, s)) return;
@@ -1626,6 +1741,7 @@ async function sendMessage({ fromVoice = false } = {}) {
     dom.promptInput.value = "";
     autoResizePrompt();
   }
+  state.autoScrollLocked = true;
   renderSessions();
   renderChat();
 
@@ -1647,10 +1763,14 @@ async function sendMessage({ fromVoice = false } = {}) {
     lastRenderAt = now;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(() => {
-      const lastBotBody = dom.chatScroll?.lastElementChild?.querySelector(".body");
+      const botBubbles = dom.chatScroll?.querySelectorAll(".msg.bot");
+      const lastBotBody = botBubbles?.[botBubbles.length - 1]?.querySelector(".body");
       if (lastBotBody) {
         lastBotBody.textContent = bot.content;
-        dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+        if (state.autoScrollLocked && dom.chatScroll) {
+          dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
+        }
+        syncScrollBottomBtn();
       }
     });
   };
@@ -1804,6 +1924,7 @@ function refreshAdminUsers() {
 function bindEvents() {
   if (state.eventsBound) return;
   state.eventsBound = true;
+  ensureUxOverlays();
 
   dom.authTabLogin?.addEventListener("click", () => setAuthMode("login"));
   dom.authTabRegister?.addEventListener("click", () => setAuthMode("register"));
@@ -1821,6 +1942,21 @@ function bindEvents() {
       setStatus(`Model: ${resolveModelForRequest()}`);
     });
   }
+
+  dom.welcome?.addEventListener("click", (e) => {
+    const card = e.target.closest?.(".starter-card");
+    if (!card) return;
+    const starterPrompt = card.dataset.prompt || card.textContent?.trim() || "";
+    if (!starterPrompt || !dom.promptInput) return;
+    dom.promptInput.value = starterPrompt;
+    autoResizePrompt();
+    sendMessage();
+  });
+
+  dom.chatScroll?.addEventListener("scroll", () => {
+    state.autoScrollLocked = isNearBottom();
+    syncScrollBottomBtn();
+  });
 
   dom.toggleSourcesBtn?.addEventListener("click", () => {
     const isOpen = dom.sourcesPanel && !dom.sourcesPanel.classList.contains("hidden");
@@ -1840,6 +1976,7 @@ function bindEvents() {
     closeDrawer();
     dom.toolsMenu?.classList.add("hidden");
     dom.voicePopover?.classList.add("hidden");
+    hideSlashMenu();
     document.querySelectorAll(".msg-more-menu").forEach((el) => el.classList.add("hidden"));
   });
 
@@ -1850,6 +1987,9 @@ function bindEvents() {
     if (dom.voicePopover && !dom.voicePopover.contains(e.target) && !dom.voiceMenuBtn?.contains(e.target)) {
       dom.voicePopover.classList.add("hidden");
       dom.voiceMenuBtn?.setAttribute("aria-expanded", "false");
+    }
+    if (dom.slashMenu && !dom.slashMenu.contains(e.target) && e.target !== dom.promptInput) {
+      hideSlashMenu();
     }
     if (!e.target.closest?.(".msg-more-wrap")) {
       document.querySelectorAll(".msg-more-menu").forEach((el) => el.classList.add("hidden"));
@@ -1894,8 +2034,35 @@ function bindEvents() {
     }
     sendMessage();
   });
-  dom.promptInput?.addEventListener("input", autoResizePrompt);
+  dom.promptInput?.addEventListener("input", () => {
+    autoResizePrompt();
+    renderSlashMenu();
+  });
   dom.promptInput?.addEventListener("keydown", (e) => {
+    if (dom.slashMenu && !dom.slashMenu.classList.contains("hidden") && state.slashFiltered.length) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        state.slashIndex = (state.slashIndex + 1) % state.slashFiltered.length;
+        renderSlashMenu();
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        state.slashIndex = (state.slashIndex - 1 + state.slashFiltered.length) % state.slashFiltered.length;
+        renderSlashMenu();
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        const chosen = state.slashFiltered[state.slashIndex];
+        if (chosen) {
+          dom.promptInput.value = chosen.cmd;
+          hideSlashMenu();
+          handleSlashCommand(chosen.cmd, getActiveSession());
+        }
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       sendMessage();
