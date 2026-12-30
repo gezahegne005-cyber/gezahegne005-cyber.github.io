@@ -78,6 +78,11 @@
       <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
       <div id="sessionList" class="session-list history-list"></div>
       <div class="drawer-exports sidebar-footer">
+        <button id="exportMdBtn" class="pill-btn" type="button">MD</button>
+        <button id="expTxt" class="pill-btn" type="button">TXT</button>
+        <button id="expCsv" class="pill-btn" type="button">CSV</button>
+        <button id="exportJsonBtn" class="pill-btn" type="button">JSON</button>
+        <button id="expPdf" class="pill-btn" type="button">PDF</button>
         <button id="clearBtn" class="pill-btn danger" type="button">Clear Chat</button>
       </div>
     </aside>
@@ -89,6 +94,14 @@
           <span>Gezehegn AI</span>
           <span class="mode-badge">AI Mode</span>
         </div>
+        <select id="modelSelect" class="model-select" aria-label="Model selector" title="Select AI model">
+          <option value="gemini-3.5-flash-lite">Fast · 3.5 Flash-Lite</option>
+          <option value="gemini-helium">Balanced · Helium</option>
+          <option value="gemini-3.8-flash">Flash · 3.8 Flash</option>
+          <option value="gemini-4-hydrogen">4 Hydrogen</option>
+          <option value="gemini-4-neon">Deep · 4 Neon</option>
+          <option value="gemini-4-carbon">4 Carbon</option>
+        </select>
         <div class="spacer"></div>
         <span id="userBadge" class="user-chip"></span>
         <button id="toggleSourcesBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="sourcesPanel">Sources</button>
@@ -113,7 +126,23 @@
 
       <main class="stage">
         <div class="chat-workspace">
-          <div id="chatScroll" class="chat-scroll"></div>
+          <div id="chatScroll" class="chat-scroll">
+            <div id="welcome" class="welcome">
+              <h1>How can I help you today?</h1>
+              <p>Ask questions, attach files, check citations, or run slash commands like <code>/deep</code>.</p>
+              <div class="starter-grid">
+                <button type="button" class="starter-card" data-prompt="Summarize the attached file into clear bullet points and action items.">
+                  Summarize a file
+                </button>
+                <button type="button" class="starter-card" data-prompt="Analyze the data or code I share, point out edge cases, and suggest improvements.">
+                  Analyze data &amp; code
+                </button>
+                <button type="button" class="starter-card" data-prompt="Create a structured study plan with key formulas and examples.">
+                  Build a study plan
+                </button>
+              </div>
+            </div>
+          </div>
           <aside id="sourcesPanel" class="sources-panel hidden" aria-label="Sources">
             <div class="sources-header">
               <strong>Sources</strong>
