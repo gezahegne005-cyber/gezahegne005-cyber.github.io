@@ -17,22 +17,25 @@ const BASE_URL = (
 
 const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /upload
 const MAX_FILES_PER_CHAT = 50;
-const MAX_HISTORY_TURNS = 10;
-const MAX_DOC_CHARS = 10000;
-const STREAM_RENDER_INTERVAL_MS = 75;
+const MAX_HISTORY_TURNS = 6;
+const MAX_DOC_CHARS = 6000;
+const STREAM_RENDER_INTERVAL_MS = 45;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const $ = (id) => document.getElementById(id);
 
 const DEPTH_CONFIG = {
   fast: {
+    model: "gemini-3.5-flash-lite",
     max_output_tokens: 1024,
     skill_instruction: "Be concise, fast, and direct.",
   },
   balanced: {
+    model: "gemini-helium",
     max_output_tokens: 2048,
     skill_instruction: "",
   },
   deep: {
+    model: "gemini-4-neon",
     max_output_tokens: 4096,
     skill_instruction:
       "Provide a thorough, rigorous analysis: state assumptions, check edge cases, verify math/logic, and include actionable code or steps.",
@@ -185,7 +188,7 @@ const initialSessions = initialToken ? readJson(getUserSessionsKey(initialUser),
 const state = {
   mode: "login",
   uiMode: "chat",
-  depth: "balanced", // "fast" | "balanced" | "deep"
+  depth: "fast", // "fast" (fastest) | "balanced" | "deep"
   token: initialToken,
   user: initialUser,
   sessions: Array.isArray(initialSessions) ? initialSessions : [],
@@ -301,7 +304,7 @@ const buildHistoryPayload = (session, limit = MAX_HISTORY_TURNS) =>
     .slice(-limit)
     .map((m) => ({
       role: m.role === "assistant" ? "assistant" : "user",
-      content: m.content.slice(0, 4000),
+      content: m.content.slice(0, 3000),
     }));
 
 /* === Sources Panel & Cards === */
@@ -564,8 +567,9 @@ const setUiMode = (m) => {
 };
 
 const setDepth = (d) => {
-  state.depth = DEPTH_CONFIG[d] ? d : "balanced";
-  setStatus(`Depth: ${state.depth}`);
+  state.depth = DEPTH_CONFIG[d] ? d : "fast";
+  const cfg = DEPTH_CONFIG[state.depth];
+  setStatus(`Depth: ${state.depth} (${cfg.model})`);
 };
 
 const syncVisibility = () => {
@@ -1018,7 +1022,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
   syncSendButton();
   setStatus("Regenerating...");
   try {
-    const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.balanced;
+    const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.fast;
     const fileIds = (session.files || []).filter((f) => f.file_id).map((f) => f.file_id);
     const attachments = (session.files || [])
       .filter((f) => !f.file_id && f.data_base64)
@@ -1032,7 +1036,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
         history,
         document_context: session.documentContext || null,
         ...getClientTimeMeta(),
-        model: "gemini-3.5-flash-lite",
+        model: depthCfg.model,
         max_output_tokens: depthCfg.max_output_tokens,
         save_file: false,
         personal_mode: Boolean(dom.personalToggle?.checked),
@@ -1496,7 +1500,6 @@ async function sendMessage({ fromVoice = false } = {}) {
   const bot = { role: "assistant", content: "Thinking...", sources, sources_detail: [] };
   s.messages.push(bot);
   s.updatedAt = new Date().toISOString();
-  saveSessions();
 
   const prevPrompt = dom.promptInput ? dom.promptInput.value : "";
   if (dom.promptInput) {
@@ -1511,7 +1514,7 @@ async function sendMessage({ fromVoice = false } = {}) {
   state.streamController = ctrl;
   syncSendButton();
 
-  const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.balanced;
+  const depthCfg = DEPTH_CONFIG[state.depth] || DEPTH_CONFIG.fast;
   const startedAt = Date.now();
   setStatus(`Streaming (${state.depth}) · 0.0s`);
   let rafId = null;
@@ -1537,7 +1540,7 @@ async function sendMessage({ fromVoice = false } = {}) {
       history,
       document_context: s.documentContext || null,
       ...getClientTimeMeta(),
-      model: "gemini-3.5-flash-lite",
+      model: depthCfg.model,
       max_output_tokens: depthCfg.max_output_tokens,
       save_file: false,
       personal_mode: Boolean(dom.personalToggle?.checked),
