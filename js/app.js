@@ -3,6 +3,8 @@
   "use strict";
 
   const DEFAULT_BACKEND_URL = "https://gezehegn-ai-backend.onrender.com";
+  const HEALTH_TIMEOUT_MS = 75000;
+  const AUTH_TIMEOUT_MS = 75000;
   const STORAGE_KEYS = {
     backendUrl: "geze_backend_url",
     token: "geze_auth_token",
@@ -212,6 +214,21 @@
     if (els.status) els.status.textContent = text;
   }
 
+  function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
+    const controller = new AbortController();
+    const externalSignal = options.signal;
+    const onAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener("abort", onAbort, { once: true });
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    return fetch(url, Object.assign({}, options, { signal: controller.signal })).finally(() => {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener("abort", onAbort);
+    });
+  }
+
   async function apiFetch(path, options = {}) {
     const headers = Object.assign({}, options.headers || {});
     if (state.token && !headers.Authorization) {
@@ -220,7 +237,11 @@
     if (!(options.body instanceof FormData) && !headers["Content-Type"]) {
       headers["Content-Type"] = "application/json";
     }
-    const resp = await fetch(`${state.backendUrl}${path}`, Object.assign({}, options, { headers }));
+    const resp = await fetchWithTimeout(
+      `${state.backendUrl}${path}`,
+      Object.assign({}, options, { headers }),
+      options.timeoutMs || 90000
+    );
     if (resp.status === 401) {
       handleUnauthorized();
     }
@@ -260,19 +281,25 @@
     if (!isAdmin && els.adminPanel) els.adminPanel.classList.add("hidden");
   }
 
+  // Non-blocking health check: never blocks Login/Register, treats any HTTP response as reachable.
   async function checkBackendHealth() {
-    if (!els.backendHint) return;
-    try {
-      const resp = await fetch(`${state.backendUrl}/`, { method: "GET" });
-      if (!resp.ok) {
-        els.backendHint.textContent = `Backend returned HTTP ${resp.status}`;
-        return;
+    if (!els.backendHint) return false;
+    els.backendHint.textContent = `Waking backend: ${state.backendUrl}...`;
+    for (const path of ["/health", "/"]) {
+      try {
+        const resp = await fetchWithTimeout(`${state.backendUrl}${path}`, { method: "GET" }, HEALTH_TIMEOUT_MS);
+        if (resp.status === 404 && path === "/health") continue;
+        const data = resp.ok ? await resp.json().catch(() => ({})) : {};
+        els.backendHint.textContent = resp.ok
+          ? `Connected · Live WS: ${data.live_ws_endpoint || "/live"}`
+          : `Reachable (HTTP ${resp.status}) · Ready to sign in`;
+        return true;
+      } catch {
+        // try next path
       }
-      const data = await resp.json().catch(() => ({}));
-      els.backendHint.textContent = `Connected · Live WS: ${data.live_ws_endpoint || "/live"}`;
-    } catch {
-      els.backendHint.textContent = `Unreachable: ${state.backendUrl}`;
     }
+    els.backendHint.textContent = `Cold-start/check timed out; you can still try Login/Register`;
+    return false;
   }
 
   async function refreshMe() {
@@ -305,10 +332,26 @@
     if (els.authError) els.authError.textContent = "";
   }
 
+  function formatAuthError(resp, data) {
+    if (typeof data?.detail === "string" && data.detail) {
+      return `HTTP ${resp.status}: ${data.detail}`;
+    }
+    if (Array.isArray(data?.detail) && data.detail.length) {
+      const first = data.detail[0];
+      return `HTTP ${resp.status}: ${first.msg || "Invalid input"}`;
+    }
+    return `Authentication failed (HTTP ${resp.status}).`;
+  }
+
   async function handleAuthSubmit(e) {
     e.preventDefault();
     if (els.authError) els.authError.textContent = "";
-    const email = (els.authEmail?.value || "").trim();
+    state.backendUrl = (els.backendUrlInput?.value || state.backendUrl || DEFAULT_BACKEND_URL)
+      .trim()
+      .replace(/\/+$/, "");
+    saveState();
+
+    const email = (els.authEmail?.value || "").trim().toLowerCase();
     const password = els.authPassword?.value || "";
     const endpoint = state.authMode === "register" ? "/auth/register" : "/auth/login";
 
@@ -318,15 +361,22 @@
     }
 
     if (els.authSubmitBtn) els.authSubmitBtn.disabled = true;
+    const prevLabel = els.authSubmitBtn?.textContent || "";
+    if (els.authSubmitBtn) els.authSubmitBtn.textContent = "Connecting...";
+
     try {
-      const resp = await fetch(`${state.backendUrl}${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
+      const resp = await fetchWithTimeout(
+        `${state.backendUrl}${endpoint}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        },
+        AUTH_TIMEOUT_MS
+      );
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) {
-        if (els.authError) els.authError.textContent = data.detail || "Authentication failed.";
+        if (els.authError) els.authError.textContent = formatAuthError(resp, data);
         return;
       }
       state.token = data.token || data.access_token || "";
@@ -339,9 +389,15 @@
       notify(state.authMode === "register" ? "Account registered." : "Signed in.");
       if (state.user?.role === "admin") loadAdminUsers();
     } catch (err) {
-      if (els.authError) els.authError.textContent = `Network error: ${err.message}`;
+      const msg = err?.name === "AbortError"
+        ? "Request timed out while waking Render. Try again."
+        : `Network error: ${err?.message || "Failed to fetch"}`;
+      if (els.authError) els.authError.textContent = msg;
     } finally {
-      if (els.authSubmitBtn) els.authSubmitBtn.disabled = false;
+      if (els.authSubmitBtn) {
+        els.authSubmitBtn.disabled = false;
+        els.authSubmitBtn.textContent = prevLabel || (state.authMode === "register" ? "Register" : "Login");
+      }
     }
   }
 
