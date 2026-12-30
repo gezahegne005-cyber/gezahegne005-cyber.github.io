@@ -63,6 +63,8 @@
   <script type="module" src="./js/app.js"></script>
 </head>
 <body>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
   <section id="authGate" class="auth-wrap">
     <div class="seo-hero">
       <div class="sparkle">
@@ -72,21 +74,25 @@
       <p>Gezahegn AI (gezahegnai) Mode helps with research, citations, file Q&amp;A, and voice conversations.</p>
       <details class="about-box">
         <summary>About &amp; Architecture</summary>
-        <p>Gezahegn AI is a web assistant built with a static GitHub Pages frontend and a FastAPI backend supporting streaming chat, source citations, and voice controls.</p>
+        <p>Gezahegn AI is a web assistant built with a static GitHub Pages frontend and a FastAPI backend supporting streaming chat, source citations, two-way live voice, and media tools.</p>
       </details>
     </div>
 
     <form id="authForm" class="auth-card">
       <h2>Gezahegn AI Mode</h2>
       <p>Sign in with your email and password to access Gezahegn AI Mode.</p>
-      <div class="auth-tabs">
-        <button type="button" id="tabLogin" class="active">Login</button>
-        <button type="button" id="tabRegister">Register</button>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" id="tabLogin" class="active" role="tab" aria-selected="true" data-mode="login">Login</button>
+        <button type="button" id="tabRegister" role="tab" aria-selected="false" data-mode="register">Register</button>
       </div>
+      <label class="sr-only" for="backendUrlInput">Backend URL</label>
+      <input id="backendUrlInput" type="url" placeholder="https://your-backend.onrender.com" autocomplete="url" />
+      <label class="sr-only" for="authEmail">Email</label>
       <input id="authEmail" type="email" required placeholder="you@example.com" autocomplete="email" />
+      <label class="sr-only" for="authPassword">Password</label>
       <input id="authPassword" type="password" required minlength="8" placeholder="Password (min 8 chars)" autocomplete="current-password" />
       <button type="submit" id="authSubmitBtn" class="auth-submit">Login</button>
-      <div id="authError" class="auth-err"></div>
+      <div id="authError" class="auth-err" role="alert"></div>
       <div id="backendHint" class="backend-hint">Checking server status...</div>
     </form>
   </section>
@@ -130,8 +136,10 @@
         </select>
         <div class="spacer"></div>
         <span id="userBadge" class="user-chip"></span>
+        <span id="quotaBadge" class="user-chip"></span>
         <button id="toggleSourcesBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="sourcesPanel">Sources</button>
         <button id="adminToggleBtn" class="pill-btn hidden" type="button">Admin</button>
+        <button id="logoutAllBtn" class="pill-btn" type="button" title="Sign out of all devices">All Devices</button>
         <button id="logoutBtn" class="pill-btn danger" type="button">Sign Out</button>
       </header>
 
@@ -199,6 +207,21 @@
                 </label>
 
                 <label class="live-field">
+                  <span>Voice reply</span>
+                  <input id="voiceReplyToggle" type="checkbox" checked />
+                </label>
+
+                <label class="live-field">
+                  <span>Format</span>
+                  <select id="outputFormatSelect" aria-label="Output format">
+                    <option value="">Auto</option>
+                    <option value="links">Links / Sources</option>
+                    <option value="book">Short Book</option>
+                    <option value="big_book">Comprehensive Book</option>
+                  </select>
+                </label>
+
+                <label class="live-field">
                   <span>Lang</span>
                   <select id="voiceLangSelect" aria-label="Voice language">
                     <option value="en-US" selected>English</option>
@@ -220,9 +243,9 @@
             <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
             <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
             <hr class="menu-sep" />
-            <button id="menuImageBtn" class="menu-item" type="button" disabled title="Disabled until media backend is updated">Create image (Paused)</button>
-            <button id="menuVideoBtn" class="menu-item" type="button" disabled title="Disabled until media backend is updated">Create video (Paused)</button>
-            <button id="menuMusicBtn" class="menu-item" type="button" disabled title="Disabled until media backend is updated">Create music (Paused)</button>
+            <button id="menuImageBtn" class="menu-item" type="button" title="Generate image from prompt">Create image</button>
+            <button id="menuVideoBtn" class="menu-item" type="button" title="Generate video from prompt">Create video</button>
+            <button id="menuMusicBtn" class="menu-item" type="button" title="Generate music from prompt">Create music</button>
             <hr class="menu-sep" />
             <label class="menu-item">
               <span>Web search</span>
@@ -236,7 +259,13 @@
             <div id="skillsSubmenu" class="skills-submenu hidden"></div>
           </div>
 
-          <input id="fileInput" type="file" multiple hidden />
+          <input
+            id="fileInput"
+            type="file"
+            multiple
+            accept=".doc,.docx,.txt,.csv,.md,.pdf,.psd,.sav,.dta,.rds,.rdata"
+            hidden
+          />
           <textarea id="promptInput" rows="1" placeholder="Ask Gezahegn AI anything..."></textarea>
 
           <div class="composer-foot composer-row">
@@ -249,6 +278,7 @@
               <option value="psychology">Psychology</option>
               <option value="analyst">Data Analyst</option>
             </select>
+            <button id="stopBtn" class="pill-btn danger" type="button" disabled>Stop</button>
             <button id="sendBtn" class="send-circle primary" type="button">Send</button>
           </div>
         </div>
