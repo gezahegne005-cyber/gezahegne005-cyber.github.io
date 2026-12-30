@@ -3,30 +3,51 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" content="#0f172a" />
   <meta name="robots" content="index, follow" />
-  <meta name="description" content="Gezehegn AI (gezahegnai) Mode — assistant for chat, research, citations, and voice conversations." />
+  <meta name="application-name" content="Gezahegn AI" />
+  <meta name="description" content="Gezahegn AI (gezahegnai) Mode — assistant for chat, research, citations, and voice conversations." />
   <link rel="canonical" href="https://gezahegne005-cyber.github.io/" />
-  <meta property="og:title" content="Gezehegn AI (gezahegnai)" />
+
+  <meta property="og:site_name" content="Gezahegn AI" />
+  <meta property="og:title" content="Gezahegn AI (gezahegnai)" />
   <meta property="og:description" content="GEZAHEGN AI ASK ME ANYTHINGS — chat, citations, and voice conversations." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://gezahegne005-cyber.github.io/" />
+
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Gezehegn AI (gezahegnai)" />
+  <meta name="twitter:title" content="Gezahegn AI (gezahegnai)" />
   <meta name="twitter:description" content="GEZAHEGN AI ASK ME ANYTHINGS — assistant for chat and citations." />
-  <title>Gezehegn AI</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-size='34' font-weight='700'%3EG%3C/text%3E%3C/svg%3E" />
+
+  <title>Gezahegn AI</title>
+
+  <!-- Capital G logo / favicon -->
+  <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Ctext x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-size='36' font-weight='700'%3EG%3C/text%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%230f172a'/%3E%3Ctext x='50%25' y='57%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-size='104' font-weight='700'%3EG%3C/text%3E%3C/svg%3E" />
 
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "Gezehegn AI",
-      "alternateName": ["gezahegnai", "Gezehegn AI Mode"],
-      "url": "https://gezahegne005-cyber.github.io/",
-      "applicationCategory": "ProductivityApplication",
-      "operatingSystem": "Web",
-      "description": "Web-based assistant for chat, source citations, and voice conversations."
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://gezahegne005-cyber.github.io/#website",
+          "name": "Gezahegn AI",
+          "alternateName": ["Gezahegn AI", "gezahegnai", "Gezehegn AI"],
+          "url": "https://gezahegne005-cyber.github.io/"
+        },
+        {
+          "@type": "SoftwareApplication",
+          "@id": "https://gezahegne005-cyber.github.io/#app",
+          "name": "Gezahegn AI",
+          "alternateName": ["Gezahegn AI", "gezahegnai", "Gezahegn AI Mode"],
+          "url": "https://gezahegne005-cyber.github.io/",
+          "applicationCategory": "ProductivityApplication",
+          "operatingSystem": "Web",
+          "description": "Web-based assistant for chat, source citations, and voice conversations.",
+          "image": "https://gezahegne005-cyber.github.io/assets/logo-g.png"
+        }
+      ]
     }
   </script>
 
@@ -44,16 +65,16 @@
     <div class="seo-hero">
       <div class="sparkle">G</div>
       <h1>GEZAHEGN AI ASK ME ANYTHINGS</h1>
-      <p>Gezehegn AI (gezahegnai) Mode helps with research, citations, file Q&amp;A, and voice conversations.</p>
+      <p>Gezahegn AI (gezahegnai) Mode helps with research, citations, file Q&amp;A, and voice conversations.</p>
       <details class="about-box">
         <summary>About &amp; Architecture</summary>
-        <p>Gezehegn AI is a web assistant built with a static GitHub Pages frontend and a FastAPI backend supporting streaming chat, source citations, and voice controls.</p>
+        <p>Gezahegn AI is a web assistant built with a static GitHub Pages frontend and a FastAPI backend supporting streaming chat, source citations, and voice controls.</p>
       </details>
     </div>
 
     <form id="authForm" class="auth-card">
-      <h2>Gezehegn AI Mode</h2>
-      <p>Sign in with your email and password to access Gezehegn AI Mode.</p>
+      <h2>Gezahegn AI Mode</h2>
+      <p>Sign in with your email and password to access Gezahegn AI Mode.</p>
       <div class="auth-tabs">
         <button type="button" id="tabLogin" class="active">Login</button>
         <button type="button" id="tabRegister">Register</button>
@@ -91,7 +112,7 @@
       <header class="topbar">
         <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="History">☰</button>
         <div class="brand">
-          <span>Gezehegn AI</span>
+          <span>Gezahegn AI</span>
           <span class="mode-badge">AI Mode</span>
         </div>
         <select id="modelSelect" class="model-select" aria-label="Model selector" title="Select AI model">
@@ -211,7 +232,7 @@
           </div>
 
           <input id="fileInput" type="file" multiple hidden />
-          <textarea id="promptInput" rows="1" placeholder="Ask Gezehegn AI anything..."></textarea>
+          <textarea id="promptInput" rows="1" placeholder="Ask Gezahegn AI anything..."></textarea>
 
           <div class="composer-foot composer-row">
             <button id="toolsBtn" class="icon-btn" type="button" title="Tools">+</button>
