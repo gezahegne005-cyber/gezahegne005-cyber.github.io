@@ -446,15 +446,10 @@ const setAuthMode = (m) => {
   setAuthError("");
 };
 
-const setUiMode = (m) => {
-  state.uiMode = m === "task" ? "task" : "chat";
-  dom.modeChatBtn?.classList.toggle("active", state.uiMode === "chat");
-  dom.modeTaskBtn?.classList.toggle("active", state.uiMode === "task");
+const setUiMode = () => {
+  state.uiMode = "chat";
   if (dom.promptInput) {
-    dom.promptInput.placeholder =
-      state.uiMode === "task"
-        ? "Describe a structured task, checklist, or export..."
-        : "Ask Gezehegn AI anything...";
+    dom.promptInput.placeholder = "Ask Gezehegn AI anything...";
   }
 };
 
@@ -913,13 +908,13 @@ async function regenerateAssistantMessage(session, msgIndex) {
         history,
         document_context: session.documentContext || null,
         ...getClientTimeMeta(),
-        model: "gemini-2.5-flash-lite",
+        model: "gemini-3.5-flash-lite",
         max_output_tokens: 2048,
         save_file: false,
         personal_mode: Boolean(dom.personalToggle?.checked),
         web_search: Boolean(dom.webSearchToggle?.checked),
         mode: dom.aiMode?.value || "general",
-        output_format: state.uiMode === "task" ? "task" : "text",
+        output_format: "text",
         skill_instruction: "",
         attachments,
         file_ids: fileIds,
@@ -1029,8 +1024,6 @@ function renderChat() {
         menu.appendChild(item);
       };
 
-      addItem("Save as DOC", () => saveMessageAsDoc(m, s.title));
-      addItem("Save as PDF", () => printMessageAsPdf(m, s.title));
       addItem("Share", () => shareMessage(m));
       addItem("Save as Note", () => {
         const notes = readJson(KEYS.notes, []);
@@ -1316,13 +1309,13 @@ async function sendMessage({ fromVoice = false } = {}) {
       history,
       document_context: s.documentContext || null,
       ...getClientTimeMeta(),
-      model: "gemini-2.5-flash-lite",
+      model: "gemini-3.5-flash-lite",
       max_output_tokens: 2048,
       save_file: false,
       personal_mode: Boolean(dom.personalToggle?.checked),
       web_search: Boolean(dom.webSearchToggle?.checked),
       mode: dom.aiMode?.value || "general",
-      output_format: state.uiMode === "task" ? "task" : "text",
+      output_format: "text",
       skill_instruction: "",
       attachments,
       file_ids: fileIds,
@@ -1490,7 +1483,7 @@ function bindEvents() {
   (dom.authForm || dom.authSubmitBtn)?.addEventListener(dom.authForm ? "submit" : "click", handleAuthSubmit);
   dom.signOutBtn?.addEventListener("click", () => signOut());
   dom.modeChatBtn?.addEventListener("click", () => setUiMode("chat"));
-  dom.modeTaskBtn?.addEventListener("click", () => setUiMode("task"));
+  dom.modeTaskBtn?.addEventListener("click", () => setUiMode("chat"));
   dom.statusActionBtn?.addEventListener("click", createNewSession);
 
   dom.toggleSourcesBtn?.addEventListener("click", () => {
