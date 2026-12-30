@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const DEFAULT_BACKEND_URL = "https://gezehegn-ai-backend.onrender.com";
+  const DEFAULT_BACKEND_URL = "https://gezehegn-ai-backend-1.onrender.com";
   const HEALTH_TIMEOUT_MS = 75000;
   const AUTH_TIMEOUT_MS = 75000;
   const STORAGE_KEYS = {
@@ -529,15 +529,24 @@
     const msgs = getActiveMessages();
 
     if (els.welcome) els.welcome.classList.toggle("hidden", msgs.length > 0);
-    Array.from(els.chatScroll.querySelectorAll(".msg")).forEach((n) => n.remove());
 
+    const preservedNodes = [];
+    if (els.welcome) preservedNodes.push(els.welcome);
+    if (els.sourcesPanel) preservedNodes.push(els.sourcesPanel);
+
+    const fragment = document.createDocumentFragment();
     let lastUserPrompt = "";
     for (const m of msgs) {
       if (m.role === "user") lastUserPrompt = m.content || "";
       if (filter && !(m.content || "").toLowerCase().includes(filter)) continue;
-      els.chatScroll.appendChild(buildMessageElement(m, lastUserPrompt));
+      fragment.appendChild(buildMessageElement(m, lastUserPrompt));
     }
-    els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+
+    els.chatScroll.replaceChildren(...preservedNodes, fragment);
+
+    requestAnimationFrame(() => {
+      els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    });
   }
 
   function renderChips() {
