@@ -12,7 +12,7 @@ const KEYS = {
 const BASE_URL = (
   (typeof API_BASE === "string" && API_BASE.trim()) ||
   (typeof BACKEND_URL === "string" && BACKEND_URL.trim()) ||
-  "https://gezehegn-ai-backend.onrender.com"
+  "https://gezahegn-ai-backend.onrender.com"
 ).replace(/\/+$/, "");
 
 const LARGE_UPLOAD_THRESHOLD = 2 * 1024 * 1024; // 2 MB -> multipart /upload
@@ -717,7 +717,7 @@ const setUiMode = (m) => {
     dom.promptInput.placeholder =
       state.uiMode === "task"
         ? "Describe a structured task, checklist, or export... (or type /)"
-        : "Ask Gezehegn AI anything... (or type / for commands)";
+        : "Ask Gezahegn AI anything... (or type / for commands)";
   }
 };
 
@@ -1115,7 +1115,7 @@ function saveMessageAsDoc(message, sessionTitle = "reply") {
   downloadBlob(`\ufeff${html}`, `${base}.doc`, "application/msword;charset=utf-8");
 }
 
-function printMessageAsPdf(message, sessionTitle = "Gezehegn AI Reply") {
+function printMessageAsPdf(message, sessionTitle = "Gezahegn AI Reply") {
   const win = window.open("", "_blank", "width=820,height=700");
   if (!win) return print();
   const bodyHtml =
@@ -1134,7 +1134,7 @@ async function shareMessage(message) {
   const text = message.content || "";
   if (navigator.share) {
     try {
-      await navigator.share({ title: "Gezehegn AI", text });
+      await navigator.share({ title: "Gezahegn AI", text });
       setStatus("Shared.");
       return;
     } catch (err) {
@@ -1261,7 +1261,7 @@ function renderChat() {
     const m = msgs[idx];
     const bubble = document.createElement("div");
     bubble.className = `msg ${m.role === "user" ? "user" : "bot"}`;
-    bubble.innerHTML = `<div class="meta">${m.role === "user" ? "You" : "Gezehegn AI"}</div><div class="body"></div>`;
+    bubble.innerHTML = `<div class="meta">${m.role === "user" ? "You" : "Gezahegn AI"}</div><div class="body"></div>`;
     renderMessageBody(bubble.querySelector(".body"), m);
 
     if (m.role !== "user") {
@@ -1655,6 +1655,7 @@ async function streamWithModel(modelName, basePayload, bot, ctrl, startedAt, flu
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      Accept: "text/event-stream",
       ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
     },
     body: JSON.stringify({ ...basePayload, model: modelName }),
@@ -1671,21 +1672,32 @@ async function streamWithModel(modelName, basePayload, bot, ctrl, startedAt, flu
   }
 
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8");
   let buffer = "";
   let streamedText = "";
+  let doneSignal = false;
 
-  while (true) {
+  while (!doneSignal) {
     const { value, done } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    const frames = buffer.split("\n\n");
+    buffer = frames.pop() || "";
 
-    for (const line of lines) {
-      if (!line.startsWith("data: ")) continue;
-      const raw = line.slice(6).trim();
-      if (!raw || raw === "[DONE]") continue;
+    for (const frame of frames) {
+      const dataLines = frame
+        .split("\n")
+        .filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trim());
+      if (!dataLines.length) continue;
+
+      const raw = dataLines.join("\n");
+      if (!raw) continue;
+      if (raw === "[DONE]") {
+        doneSignal = true;
+        break;
+      }
+
       let evt = null;
       try {
         evt = JSON.parse(raw);
@@ -1697,7 +1709,10 @@ async function streamWithModel(modelName, basePayload, bot, ctrl, startedAt, flu
         bot.sources_detail = evt.sources_detail;
         syncSourcesPanel(evt.sources_detail);
       }
-      if (evt.delta) {
+      if (evt.saved_files) {
+        bot.saved_files = evt.saved_files;
+      }
+      if (typeof evt.delta === "string" && evt.delta.length > 0) {
         streamedText += evt.delta;
         bot.content = streamedText;
         const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
@@ -1766,7 +1781,7 @@ async function sendMessage({ fromVoice = false } = {}) {
       const botBubbles = dom.chatScroll?.querySelectorAll(".msg.bot");
       const lastBotBody = botBubbles?.[botBubbles.length - 1]?.querySelector(".body");
       if (lastBotBody) {
-        lastBotBody.textContent = bot.content;
+        renderMessageBody(lastBotBody, bot);
         if (state.autoScrollLocked && dom.chatScroll) {
           dom.chatScroll.scrollTop = dom.chatScroll.scrollHeight;
         }
@@ -1858,7 +1873,7 @@ function exportSession(format) {
   const map = {
     json: [JSON.stringify(s, null, 2), "application/json"],
     md: [
-      s.messages.map((m) => `### ${m.role === "user" ? "You" : "Gezehegn AI"}\n\n${m.content}`).join("\n\n---\n\n"),
+      s.messages.map((m) => `### ${m.role === "user" ? "You" : "Gezahegn AI"}\n\n${m.content}`).join("\n\n---\n\n"),
       "text/markdown;charset=utf-8",
     ],
     csv: [["role,content", ...s.messages.map((m) => `${esc(m.role)},${esc(m.content)}`)].join("\n"), "text/csv;charset=utf-8"],
