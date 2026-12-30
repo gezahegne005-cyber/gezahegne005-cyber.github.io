@@ -1365,6 +1365,18 @@
       if (state.liveActive) stopLiveSession();
       else startLiveSession();
     });
+
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      if (els.toolsMenu && !els.toolsMenu.contains(t) && !els.toolsBtn?.contains(t)) {
+        els.toolsMenu.classList.add("hidden");
+        els.skillsSubmenu?.classList.add("hidden");
+      }
+      if (els.voicePopover && !els.voicePopover.contains(t) && !els.voiceMenuBtn?.contains(t)) {
+        els.voicePopover.classList.add("hidden");
+        els.voiceMenuBtn?.setAttribute("aria-expanded", "false");
+      }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", () => {
