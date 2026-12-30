@@ -446,10 +446,15 @@ const setAuthMode = (m) => {
   setAuthError("");
 };
 
-const setUiMode = () => {
-  state.uiMode = "chat";
+const setUiMode = (m) => {
+  state.uiMode = m === "task" ? "task" : "chat";
+  dom.modeChatBtn?.classList.toggle("active", state.uiMode === "chat");
+  dom.modeTaskBtn?.classList.toggle("active", state.uiMode === "task");
   if (dom.promptInput) {
-    dom.promptInput.placeholder = "Ask Gezehegn AI anything...";
+    dom.promptInput.placeholder =
+      state.uiMode === "task"
+        ? "Describe a structured task, checklist, or export..."
+        : "Ask Gezehegn AI anything...";
   }
 };
 
@@ -914,7 +919,7 @@ async function regenerateAssistantMessage(session, msgIndex) {
         personal_mode: Boolean(dom.personalToggle?.checked),
         web_search: Boolean(dom.webSearchToggle?.checked),
         mode: dom.aiMode?.value || "general",
-        output_format: "text",
+        output_format: state.uiMode === "task" ? "task" : "text",
         skill_instruction: "",
         attachments,
         file_ids: fileIds,
@@ -1024,6 +1029,8 @@ function renderChat() {
         menu.appendChild(item);
       };
 
+      addItem("Save as DOC", () => saveMessageAsDoc(m, s.title));
+      addItem("Save as PDF", () => printMessageAsPdf(m, s.title));
       addItem("Share", () => shareMessage(m));
       addItem("Save as Note", () => {
         const notes = readJson(KEYS.notes, []);
@@ -1315,7 +1322,7 @@ async function sendMessage({ fromVoice = false } = {}) {
       personal_mode: Boolean(dom.personalToggle?.checked),
       web_search: Boolean(dom.webSearchToggle?.checked),
       mode: dom.aiMode?.value || "general",
-      output_format: "text",
+      output_format: state.uiMode === "task" ? "task" : "text",
       skill_instruction: "",
       attachments,
       file_ids: fileIds,
@@ -1483,7 +1490,7 @@ function bindEvents() {
   (dom.authForm || dom.authSubmitBtn)?.addEventListener(dom.authForm ? "submit" : "click", handleAuthSubmit);
   dom.signOutBtn?.addEventListener("click", () => signOut());
   dom.modeChatBtn?.addEventListener("click", () => setUiMode("chat"));
-  dom.modeTaskBtn?.addEventListener("click", () => setUiMode("chat"));
+  dom.modeTaskBtn?.addEventListener("click", () => setUiMode("task"));
   dom.statusActionBtn?.addEventListener("click", createNewSession);
 
   dom.toggleSourcesBtn?.addEventListener("click", () => {
