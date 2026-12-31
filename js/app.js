@@ -1,10 +1,11 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More, Notes Modal, Fresh Chat on Entry) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt) */
 (() => {
   "use strict";
 
   const DEFAULT_BACKEND_URL = "https://gezahegn-ai-backend-1.onrender.com";
   const HEALTH_TIMEOUT_MS = 75000;
   const AUTH_TIMEOUT_MS = 75000;
+  const PROMPT_MAX_HEIGHT = 220;
   const STORAGE_KEYS = {
     backendUrl: "geze_backend_url",
     token: "geze_auth_token",
@@ -249,6 +250,22 @@
 
   function setStatus(text) {
     if (els.status) els.status.textContent = text;
+  }
+
+  function autoResizePrompt() {
+    const el = els.promptInput;
+    if (!el) return;
+    el.style.height = "auto";
+    const nextHeight = Math.min(el.scrollHeight, PROMPT_MAX_HEIGHT);
+    el.style.height = `${Math.max(nextHeight, 38)}px`;
+    el.style.overflowY = el.scrollHeight > PROMPT_MAX_HEIGHT ? "auto" : "hidden";
+  }
+
+  function resetPromptHeight() {
+    const el = els.promptInput;
+    if (!el) return;
+    el.style.height = "";
+    el.style.overflowY = "";
   }
 
   function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
@@ -1700,6 +1717,7 @@
             }
             if (els.promptInput) {
               els.promptInput.value = (btn.getAttribute("data-cmd") || "") + els.promptInput.value;
+              autoResizePrompt();
               els.promptInput.focus();
             }
           });
@@ -1718,8 +1736,11 @@
       const txt = (els.promptInput?.value || "").trim();
       if (!txt) return;
       els.promptInput.value = "";
+      resetPromptHeight();
       sendChat(txt);
     });
+
+    els.promptInput?.addEventListener("input", autoResizePrompt);
 
     els.promptInput?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -1767,6 +1788,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     cacheElements();
     bindEvents();
+    autoResizePrompt();
     checkBackendHealth();
     if (state.token) {
       createNewSession(true);
