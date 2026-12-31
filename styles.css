@@ -385,19 +385,22 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 }
 .user,
 .msg-user {
-  max-width: 78%;
+  width: fit-content;
+  min-width: 110px;
+  max-width: min(72%, 560px);
   background: #e8f0fe;
   color: #0f172a;
   align-self: flex-end;
-  align-items: flex-end;
+  align-items: flex-start;
   text-align: left;
   white-space: pre-wrap;
   border-bottom-right-radius: 4px;
 }
 .bot,
 .msg-assistant {
-  width: 100%;
-  max-width: 760px;
+  width: fit-content;
+  min-width: 240px;
+  max-width: min(92%, 760px);
   background: #ffffff;
   color: #0f172a;
   border: 1px solid #e2e8f0;
@@ -647,6 +650,16 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
   .user-chip { max-width: 110px; }
   .model-select { max-width: 150px; }
   .chat-workspace { flex-direction: column; }
+  .user,
+  .msg-user {
+    max-width: 88%;
+    min-width: 96px;
+  }
+  .bot,
+  .msg-assistant {
+    max-width: 100%;
+    min-width: 0;
+  }
   .sources-panel {
     position: fixed;
     inset: 12px;
