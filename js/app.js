@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source Chips) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source Chips, Retry/Error States) */
 (() => {
   "use strict";
 
@@ -45,6 +45,7 @@
     isStreaming: false,
     isVideoPolling: false,
     abortController: null,
+    lastFailedAction: null,
     // Duplex /live WebSocket + PCM16 audio state
     liveWs: null,
     liveActive: false,
@@ -259,6 +260,29 @@
     if (els.status) els.status.textContent = text;
   }
 
+  function setErrorState(message, retryLabel = "Retry", retryFn = null) {
+    setStatus(message);
+    notify(message, "error");
+    if (!els.statusActionBtn) return;
+    if (typeof retryFn === "function") {
+      state.lastFailedAction = { label: retryLabel, fn: retryFn };
+      els.statusActionBtn.textContent = retryLabel;
+      els.statusActionBtn.disabled = false;
+    } else {
+      state.lastFailedAction = null;
+      els.statusActionBtn.textContent = "New chat";
+      els.statusActionBtn.disabled = false;
+    }
+  }
+
+  function clearErrorState() {
+    state.lastFailedAction = null;
+    if (els.statusActionBtn) {
+      els.statusActionBtn.textContent = "New chat";
+      els.statusActionBtn.disabled = false;
+    }
+  }
+
   function autoResizePrompt() {
     const el = els.promptInput;
     if (!el) return;
@@ -312,6 +336,7 @@
   function handleUnauthorized() {
     state.token = "";
     state.user = null;
+    clearErrorState();
     saveState();
     stopLiveSession();
     syncAuthVisibility();
@@ -442,6 +467,7 @@
       state.token = data.token || data.access_token || "";
       state.user = data.user || null;
       createNewSession(true);
+      clearErrorState();
       saveState();
       syncAuthVisibility();
       renderSessionList();
@@ -465,22 +491,31 @@
   }
 
   async function signOut(allDevices = false) {
+    let unsupportedRemote = false;
     try {
       if (allDevices && state.token) {
         const resp = await apiFetch("/auth/logout-all", { method: "POST" });
-        if (resp.status === 405) {
-          notify("Backend doesn't support logout-all yet; signing out locally.", "info");
+        if (resp.status === 405 || resp.status === 404) {
+          unsupportedRemote = true;
+        } else if (!resp.ok) {
+          const data = await resp.json().catch(() => ({}));
+          notify(data.detail || `Logout-all returned HTTP ${resp.status}.`, "error");
         }
       }
     } catch {
-      // ignore
+      // still clear local session so user is never trapped
     }
     stopLiveSession();
     state.token = "";
     state.user = null;
+    clearErrorState();
     saveState();
     syncAuthVisibility();
-    notify(allDevices ? "Signed out of all devices." : "Signed out.");
+    if (unsupportedRemote) {
+      notify("Remote logout-all isn't enabled on this backend; signed out locally.", "info");
+    } else {
+      notify(allDevices ? "Signed out of all devices." : "Signed out.");
+    }
   }
 
   // ---------- Sessions & Rendering ----------
@@ -573,6 +608,10 @@
         const resp = await apiFetch(`/notes/${encodeURIComponent(noteId)}`, { method: "DELETE" });
         if (resp.ok) {
           notify("Note deleted.");
+          return;
+        }
+        if (resp.status === 405 || resp.status === 404) {
+          notify("Server note delete unsupported; removed locally.", "info");
           return;
         }
       } catch {
@@ -673,6 +712,7 @@
   }
 
   async function exportDocx(prompt, reply, title = "Gezehegn AI — Response") {
+    const run = () => exportDocx(prompt, reply, title);
     try {
       const resp = await apiFetch("/export/docx", {
         method: "POST",
@@ -683,15 +723,21 @@
           timestamp: new Date().toISOString(),
         }),
       });
-      if (!resp.ok) return notify("DOCX export failed.", "error");
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        setErrorState(err.detail || `DOCX export failed (HTTP ${resp.status}).`, "Retry", run);
+        return;
+      }
       const blob = await resp.blob();
       downloadBlob(
         blob,
         `${safeSlug(title)}.docx`,
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       );
+      clearErrorState();
+      setStatus("Ready.");
     } catch (err) {
-      notify(`DOCX error: ${err.message}`, "error");
+      setErrorState(`DOCX error: ${err.message}`, "Retry", run);
     }
   }
 
@@ -1123,7 +1169,7 @@
     };
   }
 
-  async function sendChat(rawPrompt) {
+  async function sendChat(rawPrompt, { isRetry = false } = {}) {
     const prompt = (rawPrompt || "").trim();
     if (!prompt || state.isStreaming) return;
     if (!state.token) return syncAuthVisibility();
@@ -1131,18 +1177,30 @@
     const sess = ensureActiveSession();
     if (sess.messages.length === 0) sess.title = prompt.slice(0, 42);
 
-    const userMsg = { role: "user", content: prompt };
-    sess.messages.push(userMsg);
-    if (els.welcome) els.welcome.classList.add("hidden");
-    els.chatScroll?.appendChild(buildMessageElement(userMsg));
+    let userMsg = sess.messages[sess.messages.length - 2];
+    let assistantMsg = sess.messages[sess.messages.length - 1];
+    let bodyEl = null;
 
-    const assistantMsg = { role: "assistant", content: "" };
-    sess.messages.push(assistantMsg);
-    const assistantEl = buildMessageElement(assistantMsg, prompt);
-    const bodyEl = assistantEl.querySelector(".msg-body");
-    els.chatScroll?.appendChild(assistantEl);
-    if (els.chatScroll) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    if (isRetry && userMsg?.role === "user" && assistantMsg?.role === "assistant") {
+      assistantMsg.content = "";
+      renderChat();
+      const bodies = els.chatScroll?.querySelectorAll(".msg-assistant .msg-body");
+      bodyEl = bodies?.[bodies.length - 1] || null;
+    } else {
+      userMsg = { role: "user", content: prompt };
+      sess.messages.push(userMsg);
+      if (els.welcome) els.welcome.classList.add("hidden");
+      els.chatScroll?.appendChild(buildMessageElement(userMsg));
 
+      assistantMsg = { role: "assistant", content: "" };
+      sess.messages.push(assistantMsg);
+      const assistantEl = buildMessageElement(assistantMsg, prompt);
+      bodyEl = assistantEl.querySelector(".msg-body");
+      els.chatScroll?.appendChild(assistantEl);
+      if (els.chatScroll) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+    }
+
+    clearErrorState();
     state.isStreaming = true;
     state.abortController = new AbortController();
     if (els.sendBtn) els.sendBtn.disabled = true;
@@ -1197,6 +1255,7 @@
       renderSessionList();
       saveState();
       refreshMe();
+      clearErrorState();
       setStatus("Ready.");
       if (state.settings.autoSpeak && state.settings.voiceReply && assistantMsg.content) {
         speakText(assistantMsg.content);
@@ -1207,8 +1266,7 @@
       } else {
         assistantMsg.content = `Error: ${err.message}`;
         if (bodyEl) renderRichMarkdown(bodyEl, assistantMsg.content);
-        notify(err.message, "error");
-        setStatus("Error.");
+        setErrorState(err.message, "Retry", () => sendChat(prompt, { isRetry: true }));
       }
       saveState();
     } finally {
@@ -1221,22 +1279,27 @@
 
   // ---------- Uploads & Media ----------
   async function uploadFiles(files) {
-    if (!files || !files.length) return;
+    const list = Array.from(files || []);
+    if (!list.length) return;
     const fd = new FormData();
-    for (const f of files) fd.append("files", f);
+    for (const f of list) fd.append("files", f);
     setStatus("Uploading...");
+    const retryUpload = () => uploadFiles(list);
     try {
       const resp = await apiFetch("/upload", { method: "POST", body: fd });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) return notify(data.detail || "Upload failed.", "error");
+      if (!resp.ok) {
+        setErrorState(data.detail || `Upload failed (HTTP ${resp.status}).`, "Retry", retryUpload);
+        return;
+      }
       for (const item of data.uploaded || []) state.uploadedFiles.push(item);
       saveState();
       renderChips();
+      clearErrorState();
       notify(`Uploaded ${(data.uploaded || []).length} file(s).`);
-    } catch (err) {
-      notify(`Upload error: ${err.message}`, "error");
-    } finally {
       setStatus("Ready.");
+    } catch (err) {
+      setErrorState(`Upload error: ${err.message}`, "Retry", retryUpload);
     }
   }
 
@@ -1246,17 +1309,21 @@
     return (window.prompt(`Enter ${label} prompt:`) || "").trim();
   }
 
-  async function runImageTool() {
-    const prompt = promptForMedia("image");
+  async function runImageTool(presetPrompt = "") {
+    const prompt = (presetPrompt || promptForMedia("image")).trim();
     if (!prompt) return;
     setStatus("Generating image...");
+    const retryImage = () => runImageTool(prompt);
     try {
       const resp = await apiFetch("/image", {
         method: "POST",
         body: JSON.stringify({ prompt, model: "black-forest-labs/FLUX.1-schnell" }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) return notify(data.detail || "Image generation failed.", "error");
+      if (!resp.ok) {
+        setErrorState(data.detail || `Image failed (HTTP ${resp.status}).`, "Retry", retryImage);
+        return;
+      }
       const sess = ensureActiveSession();
       sess.messages.push({
         role: "assistant",
@@ -1267,24 +1334,28 @@
       saveState();
       renderChat();
       refreshMe();
-    } catch (err) {
-      notify(`Image error: ${err.message}`, "error");
-    } finally {
+      clearErrorState();
       setStatus("Ready.");
+    } catch (err) {
+      setErrorState(`Image error: ${err.message}`, "Retry", retryImage);
     }
   }
 
-  async function runMusicTool() {
-    const prompt = promptForMedia("music");
+  async function runMusicTool(presetPrompt = "") {
+    const prompt = (presetPrompt || promptForMedia("music")).trim();
     if (!prompt) return;
     setStatus("Generating music...");
+    const retryMusic = () => runMusicTool(prompt);
     try {
       const resp = await apiFetch("/music", {
         method: "POST",
         body: JSON.stringify({ prompt }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) return notify(data.detail || "Music generation failed.", "error");
+      if (!resp.ok) {
+        setErrorState(data.detail || `Music failed (HTTP ${resp.status}).`, "Retry", retryMusic);
+        return;
+      }
       const sess = ensureActiveSession();
       sess.messages.push({
         role: "assistant",
@@ -1295,27 +1366,31 @@
       saveState();
       renderChat();
       refreshMe();
-    } catch (err) {
-      notify(`Music error: ${err.message}`, "error");
-    } finally {
+      clearErrorState();
       setStatus("Ready.");
+    } catch (err) {
+      setErrorState(`Music error: ${err.message}`, "Retry", retryMusic);
     }
   }
 
-  async function runVideoTool() {
+  async function runVideoTool(presetPrompt = "") {
     if (state.isVideoPolling) return notify("A video job is already running.");
-    const prompt = promptForMedia("video");
+    const prompt = (presetPrompt || promptForMedia("video")).trim();
     if (!prompt) return;
     state.isVideoPolling = true;
     if (els.menuVideoBtn) els.menuVideoBtn.disabled = true;
     setStatus("Starting video job...");
+    const retryVideo = () => runVideoTool(prompt);
     try {
       const resp = await apiFetch("/video", {
         method: "POST",
         body: JSON.stringify({ prompt }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) return notify(data.detail || "Video job failed.", "error");
+      if (!resp.ok) {
+        setErrorState(data.detail || `Video failed (HTTP ${resp.status}).`, "Retry", retryVideo);
+        return;
+      }
       const jobId = data.job_id;
       for (let i = 0; i < 60; i++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -1335,26 +1410,27 @@
           break;
         }
         if (st.status === "failed") {
-          notify(st.error || "Video failed.", "error");
+          setErrorState(st.error || "Video job failed.", "Retry", retryVideo);
           break;
         }
       }
       refreshMe();
+      if (!state.lastFailedAction) setStatus("Ready.");
     } catch (err) {
-      notify(`Video error: ${err.message}`, "error");
+      setErrorState(`Video error: ${err.message}`, "Retry", retryVideo);
     } finally {
       state.isVideoPolling = false;
       if (els.menuVideoBtn) els.menuVideoBtn.disabled = false;
-      setStatus("Ready.");
     }
   }
 
-  async function runBookTool() {
-    const topic = promptForMedia("book topic");
+  async function runBookTool(preset = null) {
+    const topic = (preset?.topic || promptForMedia("book topic")).trim();
     if (!topic) return;
-    const chapters = parseInt(window.prompt("Number of chapters:", "6") || "6", 10) || 6;
-    const audience = (window.prompt("Audience level:", "University") || "University").trim();
+    const chapters = preset?.chapters || parseInt(window.prompt("Number of chapters:", "6") || "6", 10) || 6;
+    const audience = (preset?.audience || window.prompt("Audience level:", "University") || "University").trim();
     setStatus("Generating book...");
+    const retryBook = () => runBookTool({ topic, chapters, audience });
     try {
       notify("Generating book... this can take a minute.");
       const resp = await apiFetch("/book/generate", {
@@ -1369,7 +1445,10 @@
         }),
       });
       const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) return notify(data.detail || "Book generation failed.", "error");
+      if (!resp.ok) {
+        setErrorState(data.detail || `Book failed (HTTP ${resp.status}).`, "Retry", retryBook);
+        return;
+      }
       if (data.docx_base64) {
         const bytes = Uint8Array.from(atob(data.docx_base64), (c) => c.charCodeAt(0));
         downloadBlob(
@@ -1386,10 +1465,10 @@
       saveState();
       renderChat();
       refreshMe();
-    } catch (err) {
-      notify(`Book error: ${err.message}`, "error");
-    } finally {
+      clearErrorState();
       setStatus("Ready.");
+    } catch (err) {
+      setErrorState(`Book error: ${err.message}`, "Retry", retryBook);
     }
   }
 
@@ -1398,7 +1477,10 @@
     if (!els.adminUsersBody || !isAdminUser()) return;
     try {
       const resp = await apiFetch("/admin/users");
-      if (!resp.ok) return;
+      if (!resp.ok) {
+        notify(`Admin users failed (HTTP ${resp.status}).`, "error");
+        return;
+      }
       const data = await resp.json();
       els.adminUsersBody.innerHTML = "";
       for (const u of data.users || []) {
@@ -1424,7 +1506,7 @@
             method: "PATCH",
             body: JSON.stringify(payload),
           });
-          notify(r.ok ? `Updated user ${u.email}` : "Admin update failed", r.ok ? "info" : "error");
+          notify(r.ok ? `Updated user ${u.email}` : `Admin update failed (HTTP ${r.status})`, r.ok ? "info" : "error");
         });
         els.adminUsersBody.appendChild(tr);
       }
@@ -1732,12 +1814,21 @@
 
     els.newChatBtn?.addEventListener("click", () => {
       createNewSession(true);
+      clearErrorState();
       renderSessionList();
       renderChat();
       closeDrawer();
     });
 
-    els.statusActionBtn?.addEventListener("click", () => els.newChatBtn?.click());
+    els.statusActionBtn?.addEventListener("click", () => {
+      if (state.lastFailedAction?.fn) {
+        const fn = state.lastFailedAction.fn;
+        clearErrorState();
+        fn();
+        return;
+      }
+      els.newChatBtn?.click();
+    });
     els.historySearch?.addEventListener("input", renderSessionList);
     els.searchBox?.addEventListener("input", renderChat);
 
@@ -1749,6 +1840,7 @@
     els.clearBtn?.addEventListener("click", () => {
       const sess = ensureActiveSession();
       sess.messages = [];
+      clearErrorState();
       saveState();
       renderChat();
     });
