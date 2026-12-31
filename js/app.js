@@ -467,7 +467,10 @@
   async function signOut(allDevices = false) {
     try {
       if (allDevices && state.token) {
-        await apiFetch("/auth/logout-all", { method: "POST" });
+        const resp = await apiFetch("/auth/logout-all", { method: "POST" });
+        if (resp.status === 405) {
+          notify("Backend doesn't support logout-all yet; signing out locally.", "info");
+        }
       }
     } catch {
       // ignore
