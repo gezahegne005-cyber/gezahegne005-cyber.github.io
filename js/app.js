@@ -1166,6 +1166,8 @@
       .join("\n\n")
       .slice(0, 50000);
 
+    const model = normalizeModelId(state.settings.model);
+
     return {
       prompt,
       history,
@@ -1174,7 +1176,7 @@
       client_time: new Date().toISOString(),
       client_local_time: new Date().toLocaleString(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Africa/Addis_Ababa",
-      model: normalizeModelId(state.settings.model),
+      model,
       max_output_tokens: 8192,
       save_file: Boolean(state.settings.saveFile),
       personal_mode: Boolean(state.settings.personalMode),
