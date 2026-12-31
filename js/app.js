@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source Chips, Retry/Error States) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source Chips, Retry/Error States, Unlimited Quota Badge for Admin) */
 (() => {
   "use strict";
 
@@ -357,6 +357,7 @@
 
   function syncAuthVisibility() {
     const authed = Boolean(state.token && state.user);
+    const isAdmin = isAdminUser();
     if (els.authGate) els.authGate.classList.toggle("hidden", authed);
     if (els.appShell) els.appShell.classList.toggle("hidden", !authed);
 
@@ -369,17 +370,20 @@
     }
     if (els.quotaBadge) {
       if (authed) {
-        const u = state.user;
-        els.quotaBadge.textContent =
-          `Chat ${u.chats_used_today ?? 0}/${u.daily_chat_limit ?? 5000} · ` +
-          `Img ${u.images_used_today ?? 0}/${u.daily_image_limit ?? 200} · ` +
-          `Mus ${u.music_used_today ?? 0}/${u.daily_music_limit ?? 100} · ` +
-          `Vid ${u.videos_used_today ?? 0}/${u.daily_video_limit ?? 50}`;
+        if (isAdmin) {
+          els.quotaBadge.textContent = "Unlimited";
+        } else {
+          const u = state.user;
+          els.quotaBadge.textContent =
+            `Chat ${u.chats_used_today ?? 0}/${u.daily_chat_limit ?? 5000} · ` +
+            `Img ${u.images_used_today ?? 0}/${u.daily_image_limit ?? 200} · ` +
+            `Mus ${u.music_used_today ?? 0}/${u.daily_music_limit ?? 100} · ` +
+            `Vid ${u.videos_used_today ?? 0}/${u.daily_video_limit ?? 50}`;
+        }
       } else {
         els.quotaBadge.textContent = "";
       }
     }
-    const isAdmin = isAdminUser();
     if (els.adminToggleBtn) els.adminToggleBtn.classList.toggle("hidden", !isAdmin);
     if (!isAdmin && els.adminPanel) els.adminPanel.classList.add("hidden");
   }
