@@ -76,6 +76,14 @@
     return document.getElementById(id);
   }
 
+  function isAdminUser() {
+    return Boolean(
+      state.token &&
+        state.user &&
+        String(state.user.role || "").trim().toLowerCase() === "admin"
+    );
+  }
+
   function cacheElements() {
     const ids = [
       "toastContainer",
@@ -329,7 +337,7 @@
         els.quotaBadge.textContent = "";
       }
     }
-    const isAdmin = Boolean(authed && state.user.role === "admin");
+    const isAdmin = isAdminUser();
     if (els.adminToggleBtn) els.adminToggleBtn.classList.toggle("hidden", !isAdmin);
     if (!isAdmin && els.adminPanel) els.adminPanel.classList.add("hidden");
   }
@@ -365,7 +373,7 @@
       state.user = await resp.json();
       saveState();
       syncAuthVisibility();
-      if (state.user.role === "admin" && els.adminPanel && !els.adminPanel.classList.contains("hidden")) {
+      if (isAdminUser() && els.adminPanel && !els.adminPanel.classList.contains("hidden")) {
         loadAdminUsers();
       }
     } catch {
@@ -441,7 +449,7 @@
       renderChips();
       syncNotesFromServer();
       notify(state.authMode === "register" ? "Account registered." : "Signed in.");
-      if (state.user?.role === "admin") loadAdminUsers();
+      if (isAdminUser()) loadAdminUsers();
     } catch (err) {
       const msg =
         err?.name === "AbortError"
@@ -623,7 +631,7 @@
     els.toggleNotesBtn?.setAttribute("aria-expanded", "false");
   }
 
-  // ---------- Save / Export Helpers (DOC/DOCX, PDF, Note, MD, TXT, CSV, JSON, HTML, Copy) ----------
+  // ---------- Save / Export Helpers ----------
   async function saveAsNote(title, content) {
     const cleanTitle = (title || "Untitled Note").slice(0, 120);
     const entry = {
@@ -1151,7 +1159,7 @@
       }
 
       const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
+      const decoder = new TextDecoder("utf-8");
       let buf = "";
 
       while (true) {
@@ -1384,7 +1392,7 @@
 
   // ---------- Admin Panel ----------
   async function loadAdminUsers() {
-    if (!els.adminUsersBody || state.user?.role !== "admin") return;
+    if (!els.adminUsersBody || !isAdminUser()) return;
     try {
       const resp = await apiFetch("/admin/users");
       if (!resp.ok) return;
