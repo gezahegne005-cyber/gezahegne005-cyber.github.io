@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source Chips) */
 (() => {
   "use strict";
 
@@ -988,22 +988,77 @@
     });
   }
 
+  function removeUploadedFile(idx) {
+    const removed = state.uploadedFiles[idx];
+    state.uploadedFiles.splice(idx, 1);
+    saveState();
+    renderChips();
+    notify(`Removed ${removed?.original_name || "file"}.`);
+  }
+
+  function removeSource(idx) {
+    state.sources.splice(idx, 1);
+    saveState();
+    renderChips();
+    notify("Removed source.");
+  }
+
+  function clearAllAttachments() {
+    state.uploadedFiles = [];
+    state.sources = [];
+    saveState();
+    renderChips();
+    notify("Cleared all attached files and sources.");
+  }
+
+  function buildChipElement(labelText, ariaLabel, onRemove) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+
+    const label = document.createElement("span");
+    label.textContent = labelText;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip-remove";
+    btn.setAttribute("aria-label", ariaLabel);
+    btn.title = ariaLabel;
+    btn.textContent = "×";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onRemove();
+    });
+
+    chip.append(label, btn);
+    return chip;
+  }
+
   function renderChips() {
     if (!els.activeChips) return;
     els.activeChips.innerHTML = "";
 
-    for (const f of state.uploadedFiles) {
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      chip.textContent = `File: ${f.original_name}`;
-      els.activeChips.appendChild(chip);
+    state.uploadedFiles.forEach((f, idx) => {
+      const name = f.original_name || f.stored_name || "attachment";
+      els.activeChips.appendChild(
+        buildChipElement(`File: ${name}`, `Remove ${name}`, () => removeUploadedFile(idx))
+      );
+    });
+
+    state.sources.forEach((s, idx) => {
+      els.activeChips.appendChild(
+        buildChipElement(`Source: ${s}`, `Remove source ${s}`, () => removeSource(idx))
+      );
+    });
+
+    if (state.uploadedFiles.length + state.sources.length > 1) {
+      const clearChipsBtn = document.createElement("button");
+      clearChipsBtn.type = "button";
+      clearChipsBtn.className = "pill-btn";
+      clearChipsBtn.textContent = "Clear all";
+      clearChipsBtn.addEventListener("click", clearAllAttachments);
+      els.activeChips.appendChild(clearChipsBtn);
     }
-    for (const s of state.sources) {
-      const chip = document.createElement("span");
-      chip.className = "chip";
-      chip.textContent = `Source: ${s}`;
-      els.activeChips.appendChild(chip);
-    }
+
     renderSourcesPanel();
   }
 
