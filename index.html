@@ -57,8 +57,20 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <link rel="stylesheet" href="./styles.css" />
 
-  <!-- All-in-one layout & text-wrap fixes -->
+  <!-- All-in-one layout, accessibility & text-wrap fixes -->
   <style>
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
     .toast-container {
       pointer-events: none;
     }
