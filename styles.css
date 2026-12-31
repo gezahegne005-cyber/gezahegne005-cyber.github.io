@@ -31,6 +31,11 @@ html, body {
   font-weight: 500;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
   border: 1px solid rgba(255, 255, 255, 0.12);
+  pointer-events: auto;
+}
+.toast-info {
+  background: #1e293b;
+  border-color: #93c5fd;
 }
 .toast-error {
   background: #7f1d1d;
@@ -70,6 +75,7 @@ html, body {
 .auth-tabs button.active { background: #0f172a; color: #ffffff; border-color: #0f172a; }
 .auth-card input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; }
 .auth-submit { background: #2563eb; color: #ffffff; padding: 10px; border-radius: 999px; border: 0; font-weight: 700; cursor: pointer; }
+.auth-submit:hover:not(:disabled) { background: #1d4ed8; }
 .auth-err { color: #b91c1c; font-size: 13px; min-height: 18px; }
 .backend-hint { font-size: 12px; color: #64748b; text-align: center; }
 
@@ -78,7 +84,7 @@ html, body {
 .main-pane { min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { min-height: 58px; padding: 6px 12px; display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(10px); }
 .icon-btn { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 999px; border: 0; background: transparent; color: #0f172a; font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.icon-btn:hover { background: #f1f5f9; }
+.icon-btn:hover:not(:disabled) { background: #f1f5f9; }
 .brand { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mode-badge { font-size: 11px; font-weight: 600; color: #1d4ed8; background: #eff6ff; border: 1px solid #bfdbfe; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
 .model-select {
@@ -97,9 +103,14 @@ html, body {
 .spacer { flex: 1; min-width: 4px; }
 .user-chip { font-size: 12px; color: #475569; padding: 5px 10px; border-radius: 999px; background: #f1f5f9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
 .pill-btn { flex: 0 0 auto; white-space: nowrap; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.pill-btn:hover { background: #f8fafc; }
+.pill-btn:hover:not(:disabled) { background: #f8fafc; }
 .pill-btn.danger { border-color: #fecaca; color: #b91c1c; background: #fef2f2; }
+.pill-btn.danger:hover:not(:disabled) { background: #fee2e2; }
 .pill-btn.active, .pill-btn.primary { background: #0f172a; color: #ffffff; border-color: #0f172a; }
+.pill-btn:disabled, .icon-btn:disabled, .auth-submit:disabled, .send-circle:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
 .pill-select {
   border: 1px solid #cbd5e1;
   background: #ffffff;
@@ -424,6 +435,7 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.65;
+  max-width: 100%;
 }
 .msg.bot .body > :first-child,
 .msg-assistant .msg-body > :first-child { margin-top: 0; }
@@ -444,12 +456,21 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 }
 .msg.bot .body pre,
 .msg-assistant .msg-body pre {
+  max-width: 100%;
   overflow-x: auto;
   padding: 10px;
   border-radius: 8px;
 }
+.msg.bot .body table,
+.msg-assistant .msg-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
 .msg.bot .body .katex-display,
 .msg-assistant .msg-body .katex-display {
+  max-width: 100%;
   overflow-x: auto;
   padding: 6px 0;
 }
@@ -483,6 +504,13 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 .msg-assistant .msg-actions:has(.msg-more-menu:not(.hidden)) {
   opacity: 1;
   pointer-events: auto;
+}
+@media (hover: none), (pointer: coarse) {
+  .msg.bot .msg-actions,
+  .msg-assistant .msg-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .icon-action {
   width: 32px;
@@ -567,11 +595,13 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 .composer-meta button { border: 0; background: transparent; color: #0f172a; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 10px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
-.chip button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; }
+.chip button, .chip-remove { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; font-weight: 700; line-height: 1; }
+.chip button:hover, .chip-remove:hover { color: #0f172a; }
 #prompt, #promptInput { width: 100%; border: 0; outline: none; font-size: 15px; color: #0f172a; background: transparent; padding: 4px 0 10px; resize: none; font-family: inherit; min-height: 38px; max-height: 220px; overflow-y: hidden; }
 .composer-foot, .composer-row { position: relative; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .role-select { border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; outline: none; }
 .send-circle { margin-left: auto; border: 0; background: #0f172a; color: #ffffff; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.send-circle:hover:not(:disabled) { background: #1e293b; }
 
 /* Slash-Command Autocomplete Menu */
 .slash-menu {
