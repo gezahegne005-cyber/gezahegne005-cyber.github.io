@@ -360,6 +360,10 @@
     if (els.authGate) els.authGate.classList.toggle("hidden", authed);
     if (els.appShell) els.appShell.classList.toggle("hidden", !authed);
 
+    if (!authed) {
+      setAuthMode("login");
+    }
+
     if (els.userBadge) {
       els.userBadge.textContent = authed ? `${state.user.email} · ${state.user.role}` : "";
     }
