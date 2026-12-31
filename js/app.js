@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt) */
 (() => {
   "use strict";
 
@@ -187,7 +187,6 @@
   }
 
   function createNewSession(select = true) {
-    // Avoid piling up empty "New Chat" tabs on repeated reloads/logins
     state.sessions = state.sessions.filter(
       (s) => !(s.title === "New Chat" && (!Array.isArray(s.messages) || s.messages.length === 0))
     );
@@ -788,6 +787,17 @@
     return downloadBlob(combinedReply, `${sess.id}.txt`, "text/plain");
   }
 
+  function makeIconBtn(title, ariaLabel, svgInner, onClick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "icon-action";
+    btn.title = title;
+    btn.setAttribute("aria-label", ariaLabel);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${svgInner}</svg>`;
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
   function buildMessageElement(msg, sessionPrompt = "") {
     const wrap = document.createElement("div");
     wrap.className = `msg msg-${msg.role}`;
@@ -825,55 +835,128 @@
       const actions = document.createElement("div");
       actions.className = "msg-actions";
 
-      const speakBtn = document.createElement("button");
-      speakBtn.type = "button";
-      speakBtn.className = "pill-btn";
-      speakBtn.textContent = "Speak";
-      speakBtn.addEventListener("click", () => speakText(msg.content || ""));
-      actions.appendChild(speakBtn);
+      const likeBtn = makeIconBtn(
+        "Good response",
+        "Good response",
+        '<path d="M7 10v11M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+        () => {
+          msg.feedback = msg.feedback === "up" ? null : "up";
+          likeBtn.classList.toggle("active", msg.feedback === "up");
+          dislikeBtn.classList.remove("active");
+          saveState();
+        }
+      );
+      if (msg.feedback === "up") likeBtn.classList.add("active");
 
-      const docxBtn = document.createElement("button");
-      docxBtn.type = "button";
-      docxBtn.className = "pill-btn";
-      docxBtn.textContent = "DOCX";
-      docxBtn.addEventListener("click", () => exportDocx(sessionPrompt || "Prompt", msg.content || ""));
-      actions.appendChild(docxBtn);
+      const dislikeBtn = makeIconBtn(
+        "Bad response",
+        "Bad response",
+        '<path d="M17 14V3M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+        () => {
+          msg.feedback = msg.feedback === "down" ? null : "down";
+          dislikeBtn.classList.toggle("active", msg.feedback === "down");
+          likeBtn.classList.remove("active");
+          saveState();
+        }
+      );
+      if (msg.feedback === "down") dislikeBtn.classList.add("active");
 
-      const pdfBtn = document.createElement("button");
-      pdfBtn.type = "button";
-      pdfBtn.className = "pill-btn";
-      pdfBtn.textContent = "PDF";
-      pdfBtn.addEventListener("click", () => exportPdf(sessionPrompt || "Prompt", msg.content || ""));
-      actions.appendChild(pdfBtn);
+      const regenBtn = makeIconBtn(
+        "Regenerate",
+        "Regenerate response",
+        '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+        () => {
+          if (sessionPrompt) sendChat(sessionPrompt);
+          else notify("No prompt available to regenerate.");
+        }
+      );
 
-      const noteBtn = document.createElement("button");
-      noteBtn.type = "button";
-      noteBtn.className = "pill-btn";
-      noteBtn.textContent = "Save Note";
-      noteBtn.addEventListener("click", () => saveAsNote(sessionPrompt || "AI Note", msg.content || ""));
-      actions.appendChild(noteBtn);
+      const shareBtn = makeIconBtn(
+        "Share",
+        "Share response",
+        '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
+        async () => {
+          const text = msg.content || "";
+          if (navigator.share) {
+            try {
+              await navigator.share({ title: sessionPrompt || "Gezehegn AI", text });
+              return;
+            } catch {
+              // fallback to clipboard
+            }
+          }
+          exportAsFormat("copy", { reply: text });
+        }
+      );
 
-      const moreSelect = document.createElement("select");
-      moreSelect.className = "pill-select";
-      moreSelect.innerHTML =
-        '<option value="">Save as…</option>' +
-        '<option value="copy">Copy Text</option>' +
-        '<option value="md">Markdown (.md)</option>' +
-        '<option value="txt">Text (.txt)</option>' +
-        '<option value="csv">CSV (.csv)</option>' +
-        '<option value="json">JSON (.json)</option>' +
-        '<option value="html">HTML (.html)</option>';
-      moreSelect.addEventListener("change", () => {
-        if (!moreSelect.value) return;
-        exportAsFormat(moreSelect.value, {
-          prompt: sessionPrompt || "Prompt",
-          reply: msg.content || "",
-          title: sessionPrompt || "Gezehegn AI Response",
+      const copyBtn = makeIconBtn(
+        "Copy",
+        "Copy response",
+        '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        () => exportAsFormat("copy", { reply: msg.content || "" })
+      );
+
+      const moreWrap = document.createElement("div");
+      moreWrap.className = "msg-more-wrap";
+
+      const moreMenu = document.createElement("div");
+      moreMenu.className = "msg-more-menu hidden";
+
+      const addMenuItem = (label, onClick, danger = false) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `msg-more-item${danger ? " danger" : ""}`;
+        item.textContent = label;
+        item.addEventListener("click", () => {
+          moreMenu.classList.add("hidden");
+          onClick();
         });
-        moreSelect.value = "";
-      });
-      actions.appendChild(moreSelect);
+        moreMenu.appendChild(item);
+      };
 
+      addMenuItem("Speak", () => speakText(msg.content || ""));
+      addMenuItem("Save Note", () => saveAsNote(sessionPrompt || "AI Note", msg.content || ""));
+
+      const sep = document.createElement("hr");
+      sep.className = "msg-more-sep";
+      moreMenu.appendChild(sep);
+
+      const formats = [
+        ["DOCX (.docx)", "docx"],
+        ["PDF (.pdf)", "pdf"],
+        ["Markdown (.md)", "md"],
+        ["Text (.txt)", "txt"],
+        ["CSV (.csv)", "csv"],
+        ["JSON (.json)", "json"],
+        ["HTML (.html)", "html"],
+      ];
+      for (const [label, fmt] of formats) {
+        addMenuItem(label, () =>
+          exportAsFormat(fmt, {
+            prompt: sessionPrompt || "Prompt",
+            reply: msg.content || "",
+            title: sessionPrompt || "Gezehegn AI Response",
+          })
+        );
+      }
+
+      const moreBtn = makeIconBtn(
+        "More actions",
+        "More actions",
+        '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
+        (e) => {
+          e.stopPropagation();
+          document.querySelectorAll(".msg-more-menu").forEach((m) => {
+            if (m !== moreMenu) m.classList.add("hidden");
+          });
+          moreMenu.classList.toggle("hidden");
+        }
+      );
+
+      moreWrap.appendChild(moreBtn);
+      moreWrap.appendChild(moreMenu);
+
+      actions.append(likeBtn, dislikeBtn, regenBtn, shareBtn, copyBtn, moreWrap);
       wrap.appendChild(actions);
     }
     return wrap;
@@ -1776,6 +1859,11 @@
         els.voicePopover.classList.add("hidden");
         els.voiceMenuBtn?.setAttribute("aria-expanded", "false");
       }
+      document.querySelectorAll(".msg-more-wrap").forEach((wrap) => {
+        if (!wrap.contains(t)) {
+          wrap.querySelector(".msg-more-menu")?.classList.add("hidden");
+        }
+      });
     });
 
     document.addEventListener("keydown", (e) => {
