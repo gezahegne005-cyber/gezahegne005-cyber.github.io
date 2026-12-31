@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More, Notes Modal) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More, Notes Modal, Fresh Chat on Entry) */
 (() => {
   "use strict";
 
@@ -185,18 +185,27 @@
     localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(state.settings));
   }
 
+  function createNewSession(select = true) {
+    // Avoid piling up empty "New Chat" tabs on repeated reloads/logins
+    state.sessions = state.sessions.filter(
+      (s) => !(s.title === "New Chat" && (!Array.isArray(s.messages) || s.messages.length === 0))
+    );
+    const sess = {
+      id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      title: "New Chat",
+      createdAt: new Date().toISOString(),
+      messages: [],
+    };
+    state.sessions.unshift(sess);
+    if (select) state.activeSessionId = sess.id;
+    saveState();
+    return sess;
+  }
+
   function ensureActiveSession() {
     let sess = state.sessions.find((s) => s.id === state.activeSessionId);
     if (!sess) {
-      sess = {
-        id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        title: "New Chat",
-        createdAt: new Date().toISOString(),
-        messages: [],
-      };
-      state.sessions.unshift(sess);
-      state.activeSessionId = sess.id;
-      saveState();
+      sess = createNewSession(true);
     }
     return sess;
   }
@@ -408,6 +417,7 @@
       }
       state.token = data.token || data.access_token || "";
       state.user = data.user || null;
+      createNewSession(true);
       saveState();
       syncAuthVisibility();
       renderSessionList();
@@ -1555,15 +1565,7 @@
     els.drawerBackdrop?.addEventListener("click", closeDrawer);
 
     els.newChatBtn?.addEventListener("click", () => {
-      const sess = {
-        id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        title: "New Chat",
-        createdAt: new Date().toISOString(),
-        messages: [],
-      };
-      state.sessions.unshift(sess);
-      state.activeSessionId = sess.id;
-      saveState();
+      createNewSession(true);
       renderSessionList();
       renderChat();
       closeDrawer();
@@ -1766,6 +1768,9 @@
     cacheElements();
     bindEvents();
     checkBackendHealth();
+    if (state.token) {
+      createNewSession(true);
+    }
     syncAuthVisibility();
     renderSessionList();
     renderChat();
