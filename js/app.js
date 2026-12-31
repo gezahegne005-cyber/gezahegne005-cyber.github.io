@@ -26,6 +26,15 @@
     return raw;
   }
 
+  function safeJsonParse(raw, fallback) {
+    if (!raw) return fallback;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  }
+
   const savedSettings = safeJsonParse(localStorage.getItem(STORAGE_KEYS.settings), {});
 
   const state = {
@@ -75,15 +84,6 @@
   };
 
   const els = {};
-
-  function safeJsonParse(raw, fallback) {
-    if (!raw) return fallback;
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return fallback;
-    }
-  }
 
   function $(id) {
     return document.getElementById(id);
