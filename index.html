@@ -137,6 +137,7 @@
         <div class="spacer"></div>
         <span id="userBadge" class="user-chip"></span>
         <span id="quotaBadge" class="user-chip"></span>
+        <button id="toggleNotesBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="notesModal">Notes</button>
         <button id="toggleSourcesBtn" class="pill-btn" type="button" aria-expanded="false" aria-controls="sourcesPanel">Sources</button>
         <button id="adminToggleBtn" class="pill-btn hidden" type="button">Admin</button>
         <button id="logoutAllBtn" class="pill-btn" type="button" title="Sign out of all devices">All Devices</button>
@@ -283,6 +284,20 @@
           </div>
         </div>
       </main>
+    </div>
+  </div>
+
+  <div id="notesModal" class="notes-modal hidden" role="dialog" aria-modal="true" aria-labelledby="notesModalTitle">
+    <div class="notes-modal-card">
+      <div class="notes-modal-header">
+        <h2 id="notesModalTitle">Saved Notes</h2>
+        <div class="notes-modal-actions">
+          <button id="refreshNotesBtn" class="pill-btn" type="button">Sync</button>
+          <button id="closeNotesBtn" class="pill-btn" type="button">Close</button>
+        </div>
+      </div>
+      <input id="notesSearchInput" class="notes-search" type="search" placeholder="Search saved notes..." />
+      <div id="notesList" class="notes-list"></div>
     </div>
   </div>
 </body>
