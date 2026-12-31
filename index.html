@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f172a" />
   <meta name="robots" content="index, follow" />
@@ -55,6 +56,50 @@
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <link rel="stylesheet" href="./styles.css" />
+
+  <!-- All-in-one layout & text-wrap fixes -->
+  <style>
+    /* Prevent words from breaking letter-by-letter vertically */
+    .chat-scroll,
+    .chat-scroll p,
+    .chat-scroll div,
+    .msg,
+    .message,
+    .bubble {
+      word-break: normal;
+      overflow-wrap: break-word;
+      hyphens: auto;
+    }
+
+    /* Keep topbar responsive without overlapping logo/model dropdown */
+    .topbar {
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .topbar .brand {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+    .topbar .model-select {
+      max-width: 100%;
+      min-width: 0;
+    }
+    .topbar .user-chip {
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    @media (max-width: 768px) {
+      .topbar .spacer {
+        display: none;
+      }
+      .topbar .user-chip {
+        max-width: 120px;
+      }
+    }
+  </style>
 
   <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
