@@ -187,10 +187,10 @@
     else localStorage.removeItem(STORAGE_KEYS.token);
     if (state.user) localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(state.user));
     else localStorage.removeItem(STORAGE_KEYS.user);
-    localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(state.sessions.slice(-60)));
+    localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(state.sessions.slice(-120)));
     localStorage.setItem(STORAGE_KEYS.activeSessionId, state.activeSessionId || "");
-    localStorage.setItem(STORAGE_KEYS.files, JSON.stringify(state.uploadedFiles.slice(-30)));
-    localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(state.notes.slice(-200)));
+    localStorage.setItem(STORAGE_KEYS.files, JSON.stringify(state.uploadedFiles.slice(-60)));
+    localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(state.notes.slice(-400)));
     localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(state.settings));
   }
 
@@ -301,7 +301,7 @@
     const resp = await fetchWithTimeout(
       `${state.backendUrl}${path}`,
       Object.assign({}, options, { headers }),
-      options.timeoutMs || 90000
+      options.timeoutMs || 120000
     );
     if (resp.status === 401) {
       handleUnauthorized();
@@ -329,10 +329,10 @@
       if (authed) {
         const u = state.user;
         els.quotaBadge.textContent =
-          `Chat ${u.chats_used_today ?? 0}/${u.daily_chat_limit ?? 100} · ` +
-          `Img ${u.images_used_today ?? 0}/${u.daily_image_limit ?? 10} · ` +
-          `Mus ${u.music_used_today ?? 0}/${u.daily_music_limit ?? 10} · ` +
-          `Vid ${u.videos_used_today ?? 0}/${u.daily_video_limit ?? 5}`;
+          `Chat ${u.chats_used_today ?? 0}/${u.daily_chat_limit ?? 5000} · ` +
+          `Img ${u.images_used_today ?? 0}/${u.daily_image_limit ?? 200} · ` +
+          `Mus ${u.music_used_today ?? 0}/${u.daily_music_limit ?? 100} · ` +
+          `Vid ${u.videos_used_today ?? 0}/${u.daily_video_limit ?? 50}`;
       } else {
         els.quotaBadge.textContent = "";
       }
@@ -1084,7 +1084,7 @@
   function speakText(text) {
     if (!("speechSynthesis" in window) || !text) return;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 1500));
+    const utter = new SpeechSynthesisUtterance(text.slice(0, 4000));
     utter.lang = state.settings.voiceLang || "en-US";
     utter.rate = Number(state.settings.voiceRate) || 1.0;
     window.speechSynthesis.speak(utter);
@@ -1093,13 +1093,13 @@
   // ---------- Streaming Chat ----------
   function buildChatPayload(prompt) {
     const msgs = getActiveMessages();
-    const history = msgs.slice(-12).map((m) => ({ role: m.role, content: m.content || "" }));
+    const history = msgs.slice(-30).map((m) => ({ role: m.role, content: m.content || "" }));
     const fileIds = state.uploadedFiles.map((f) => f.stored_name).filter(Boolean);
     const docContext = state.uploadedFiles
       .filter((f) => f.extracted_text)
       .map((f) => `[${f.original_name}]\n${f.extracted_text}`)
       .join("\n\n")
-      .slice(0, 10000);
+      .slice(0, 50000);
 
     return {
       prompt,
@@ -1110,7 +1110,7 @@
       client_local_time: new Date().toLocaleString(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Africa/Addis_Ababa",
       model: state.settings.model,
-      max_output_tokens: 2048,
+      max_output_tokens: 8192,
       save_file: Boolean(state.settings.saveFile),
       personal_mode: Boolean(state.settings.personalMode),
       web_search: Boolean(state.settings.webSearch),
@@ -1414,8 +1414,8 @@
           const payload = {
             is_active: tr.querySelector(".adm-active")?.checked,
             can_image: tr.querySelector(".adm-img")?.checked,
-            daily_chat_limit: parseInt(tr.querySelector(".adm-chat-lim")?.value || "100", 10),
-            daily_image_limit: parseInt(tr.querySelector(".adm-img-lim")?.value || "10", 10),
+            daily_chat_limit: parseInt(tr.querySelector(".adm-chat-lim")?.value || "5000", 10),
+            daily_image_limit: parseInt(tr.querySelector(".adm-img-lim")?.value || "200", 10),
           };
           const r = await apiFetch(`/admin/users/${u.id}`, {
             method: "PATCH",
