@@ -3,6 +3,7 @@
   "use strict";
 
   const DEFAULT_BACKEND_URL = "https://gezahegn-ai-backend-1.onrender.com";
+  const DEFAULT_MODEL = "gemini-3.5-flash-lite";
   const HEALTH_TIMEOUT_MS = 75000;
   const AUTH_TIMEOUT_MS = 75000;
   const PROMPT_MAX_HEIGHT = 220;
@@ -17,6 +18,16 @@
     notes: "geze_notes_v1",
   };
 
+  function normalizeModelId(model) {
+    const raw = String(model || "").trim().replace(/^models\//i, "");
+    if (!raw || raw === "gemini-2.5-flash-lite" || raw === "gemini-2.5-flash") {
+      return DEFAULT_MODEL;
+    }
+    return raw;
+  }
+
+  const savedSettings = safeJsonParse(localStorage.getItem(STORAGE_KEYS.settings), {});
+
   const state = {
     backendUrl: (localStorage.getItem(STORAGE_KEYS.backendUrl) || DEFAULT_BACKEND_URL).replace(/\/+$/, ""),
     token: localStorage.getItem(STORAGE_KEYS.token) || "",
@@ -28,7 +39,7 @@
     sources: [],
     settings: Object.assign(
       {
-        model: "gemini-3.5-flash-lite",
+        model: DEFAULT_MODEL,
         mode: "general",
         outputFormat: "",
         personalMode: false,
@@ -39,7 +50,8 @@
         voiceLang: "en-US",
         voiceRate: 1.0,
       },
-      safeJsonParse(localStorage.getItem(STORAGE_KEYS.settings), {})
+      savedSettings,
+      { model: normalizeModelId(savedSettings.model) }
     ),
     authMode: "login",
     isStreaming: false,
@@ -183,6 +195,7 @@
   }
 
   function saveState() {
+    state.settings.model = normalizeModelId(state.settings.model);
     localStorage.setItem(STORAGE_KEYS.backendUrl, state.backendUrl);
     if (state.token) localStorage.setItem(STORAGE_KEYS.token, state.token);
     else localStorage.removeItem(STORAGE_KEYS.token);
@@ -327,7 +340,7 @@
       Object.assign({}, options, { headers }),
       options.timeoutMs || 120000
     );
-    if (resp.status === 401) {
+    if (resp.status === 401 && path === "/auth/me") {
       handleUnauthorized();
     }
     return resp;
@@ -414,6 +427,9 @@
     els.tabLogin?.setAttribute("aria-selected", String(!isReg));
     els.tabRegister?.setAttribute("aria-selected", String(isReg));
     if (els.authSubmitBtn) els.authSubmitBtn.textContent = isReg ? "Register" : "Login";
+    if (els.authPassword) {
+      els.authPassword.setAttribute("autocomplete", isReg ? "new-password" : "current-password");
+    }
     if (els.authError) els.authError.textContent = "";
   }
 
@@ -719,7 +735,7 @@
         body: JSON.stringify({
           prompt,
           reply,
-          model: state.settings.model,
+          model: normalizeModelId(state.settings.model),
           timestamp: new Date().toISOString(),
         }),
       });
@@ -1158,7 +1174,7 @@
       client_time: new Date().toISOString(),
       client_local_time: new Date().toLocaleString(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Africa/Addis_Ababa",
-      model: state.settings.model,
+      model: normalizeModelId(state.settings.model),
       max_output_tokens: 8192,
       save_file: Boolean(state.settings.saveFile),
       personal_mode: Boolean(state.settings.personalMode),
@@ -1439,7 +1455,7 @@
           topic,
           chapters,
           audience_level: audience,
-          model: state.settings.model,
+          model: normalizeModelId(state.settings.model),
           mode: state.settings.mode,
           include_exercises: true,
         }),
@@ -1870,7 +1886,7 @@
     els.refreshUsersBtn?.addEventListener("click", loadAdminUsers);
 
     const syncSettings = () => {
-      if (els.modelSelect) state.settings.model = els.modelSelect.value;
+      if (els.modelSelect) state.settings.model = normalizeModelId(els.modelSelect.value);
       if (els.aiMode) state.settings.mode = els.aiMode.value;
       if (els.outputFormatSelect) state.settings.outputFormat = els.outputFormatSelect.value;
       if (els.personalToggle) state.settings.personalMode = els.personalToggle.checked;
@@ -1882,7 +1898,7 @@
       saveState();
     };
 
-    if (els.modelSelect) els.modelSelect.value = state.settings.model;
+    if (els.modelSelect) els.modelSelect.value = normalizeModelId(state.settings.model);
     if (els.aiMode) els.aiMode.value = state.settings.mode;
     if (els.outputFormatSelect) els.outputFormatSelect.value = state.settings.outputFormat;
     if (els.personalToggle) els.personalToggle.checked = state.settings.personalMode;
@@ -1915,6 +1931,23 @@
       uploadFiles(e.target.files);
       e.target.value = "";
     });
+
+    const composerCard = document.querySelector(".composer-card, .composer-wrap");
+    if (composerCard) {
+      composerCard.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        composerCard.classList.add("drag-over");
+      });
+      composerCard.addEventListener("dragleave", () => {
+        composerCard.classList.remove("drag-over");
+      });
+      composerCard.addEventListener("drop", (e) => {
+        e.preventDefault();
+        composerCard.classList.remove("drag-over");
+        if (e.dataTransfer?.files?.length) uploadFiles(e.dataTransfer.files);
+      });
+    }
+
     els.menuSourceBtn?.addEventListener("click", () => {
       els.toolsMenu?.classList.add("hidden");
       const src = (window.prompt("Enter source URL or citation:") || "").trim();
