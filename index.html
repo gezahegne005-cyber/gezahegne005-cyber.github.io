@@ -59,6 +59,13 @@
 
   <!-- All-in-one layout & text-wrap fixes -->
   <style>
+    .toast-container {
+      pointer-events: none;
+    }
+    .toast-container .toast {
+      pointer-events: auto;
+    }
+
     /* Prevent words from breaking letter-by-letter vertically */
     .chat-scroll,
     .chat-scroll p,
@@ -98,6 +105,9 @@
       .topbar .user-chip {
         max-width: 120px;
       }
+      .starter-grid {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 
@@ -105,7 +115,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <script type="module" src="./js/app.js"></script>
+  <script defer src="./js/app.js"></script>
 </head>
 <body>
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
@@ -123,10 +133,10 @@
       </details>
     </div>
 
-    <form id="authForm" class="auth-card">
+    <form id="authForm" class="auth-card" novalidate>
       <h2>Gezahegn AI Mode</h2>
       <p>Sign in with your email and password to access Gezahegn AI Mode.</p>
-      <div class="auth-tabs" role="tablist">
+      <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
         <button type="button" id="tabLogin" class="active" role="tab" aria-selected="true" data-mode="login">Login</button>
         <button type="button" id="tabRegister" role="tab" aria-selected="false" data-mode="register">Register</button>
       </div>
@@ -138,7 +148,7 @@
       <input id="authPassword" type="password" required minlength="8" placeholder="Password (min 8 chars)" autocomplete="current-password" />
       <button type="submit" id="authSubmitBtn" class="auth-submit">Login</button>
       <div id="authError" class="auth-err" role="alert"></div>
-      <div id="backendHint" class="backend-hint">Checking server status...</div>
+      <div id="backendHint" class="backend-hint" aria-live="polite">Checking server status...</div>
     </form>
   </section>
 
@@ -148,9 +158,11 @@
       <div class="drawer-top sidebar-header">
         <strong>History</strong>
         <button id="newChatBtn" class="pill-btn primary" type="button">+ New Chat</button>
-        <button id="closeDrawerBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+        <button id="closeDrawerBtn" class="icon-btn" type="button" aria-label="Close sidebar">✕</button>
       </div>
+      <label class="sr-only" for="historySearch">Filter chats</label>
       <input id="historySearch" class="search" type="search" placeholder="Filter chats..." />
+      <label class="sr-only" for="searchBox">Search in current chat</label>
       <input id="searchBox" class="search" type="search" placeholder="Search in current chat..." />
       <div id="sessionList" class="session-list history-list"></div>
       <div class="drawer-exports sidebar-footer">
@@ -165,7 +177,7 @@
 
     <div class="main-pane">
       <header class="topbar">
-        <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="History">☰</button>
+        <button id="toggleSidebarBtn" class="icon-btn" type="button" aria-label="Toggle history sidebar">☰</button>
         <div class="brand">
           <img src="./LOGO.jpg" alt="Gezahegn AI logo" class="brand-logo" />
           <span>Gezahegn AI</span>
@@ -189,7 +201,7 @@
         <button id="logoutBtn" class="pill-btn danger" type="button">Sign Out</button>
       </header>
 
-      <section id="adminPanel" class="admin-panel hidden">
+      <section id="adminPanel" class="admin-panel hidden" aria-label="Admin user controls">
         <div class="admin-header">
           <strong>Users &amp; Controls</strong>
           <button id="refreshUsersBtn" class="pill-btn" type="button">Refresh Users</button>
@@ -234,7 +246,7 @@
 
         <div class="composer-card composer-wrap">
           <div class="composer-meta">
-            <span id="status">Ready.</span>
+            <span id="status" aria-live="polite">Ready.</span>
             <button id="statusActionBtn" type="button">New chat</button>
           </div>
           <div id="activeChips" class="chips"></div>
@@ -284,14 +296,14 @@
             </div>
           </div>
 
-          <div id="toolsMenu" class="tools-menu hidden">
-            <button id="menuScreenBtn" class="menu-item" type="button">Select from screen</button>
-            <button id="menuUploadBtn" class="menu-item" type="button">Upload files</button>
-            <button id="menuSourceBtn" class="menu-item" type="button">Add source citation</button>
+          <div id="toolsMenu" class="tools-menu hidden" role="menu" aria-label="Tools menu">
+            <button id="menuScreenBtn" class="menu-item" type="button" role="menuitem">Select from screen</button>
+            <button id="menuUploadBtn" class="menu-item" type="button" role="menuitem">Upload files</button>
+            <button id="menuSourceBtn" class="menu-item" type="button" role="menuitem">Add source citation</button>
             <hr class="menu-sep" />
-            <button id="menuImageBtn" class="menu-item" type="button" title="Generate image from prompt">Create image</button>
-            <button id="menuVideoBtn" class="menu-item" type="button" title="Generate video from prompt">Create video</button>
-            <button id="menuMusicBtn" class="menu-item" type="button" title="Generate music from prompt">Create music</button>
+            <button id="menuImageBtn" class="menu-item" type="button" role="menuitem" title="Generate image from prompt">Create image</button>
+            <button id="menuVideoBtn" class="menu-item" type="button" role="menuitem" title="Generate video from prompt">Create video</button>
+            <button id="menuMusicBtn" class="menu-item" type="button" role="menuitem" title="Generate music from prompt">Create music</button>
             <hr class="menu-sep" />
             <label class="menu-item">
               <span>Web search</span>
@@ -301,7 +313,7 @@
               <span>Personal Intelligence</span>
               <input id="personalToggle" type="checkbox" />
             </label>
-            <button id="menuSkillsBtn" class="menu-item" type="button"><span>Skills</span><span>›</span></button>
+            <button id="menuSkillsBtn" class="menu-item" type="button" role="menuitem"><span>Skills</span><span>›</span></button>
             <div id="skillsSubmenu" class="skills-submenu hidden"></div>
           </div>
 
@@ -312,12 +324,13 @@
             accept=".doc,.docx,.txt,.csv,.md,.pdf,.psd,.sav,.dta,.rds,.rdata"
             hidden
           />
+          <label class="sr-only" for="promptInput">Message Gezahegn AI</label>
           <textarea id="promptInput" rows="1" placeholder="Ask Gezahegn AI anything..."></textarea>
 
           <div class="composer-foot composer-row">
-            <button id="toolsBtn" class="icon-btn" type="button" title="Tools">+</button>
-            <button id="micBtn" class="icon-btn" type="button" title="Voice input">🎤</button>
-            <select id="aiMode" class="role-select" title="Assistant role">
+            <button id="toolsBtn" class="icon-btn" type="button" title="Tools" aria-label="Open tools menu">+</button>
+            <button id="micBtn" class="icon-btn" type="button" title="Voice input" aria-label="Toggle live voice">🎤</button>
+            <select id="aiMode" class="role-select" title="Assistant role" aria-label="Assistant role">
               <option value="general">General</option>
               <option value="student">Student (KG–University)</option>
               <option value="friend">Friend</option>
@@ -341,6 +354,7 @@
           <button id="closeNotesBtn" class="pill-btn" type="button">Close</button>
         </div>
       </div>
+      <label class="sr-only" for="notesSearchInput">Search saved notes</label>
       <input id="notesSearchInput" class="notes-search" type="search" placeholder="Search saved notes..." />
       <div id="notesList" class="notes-list"></div>
     </div>
