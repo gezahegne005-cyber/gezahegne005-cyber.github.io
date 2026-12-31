@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More) */
 (() => {
   "use strict";
 
@@ -13,6 +13,7 @@
     activeSessionId: "geze_active_session_v1",
     files: "geze_uploaded_files_v1",
     settings: "geze_settings_v1",
+    notes: "geze_notes_v1",
   };
 
   const state = {
@@ -22,6 +23,7 @@
     sessions: safeJsonParse(localStorage.getItem(STORAGE_KEYS.sessions), []),
     activeSessionId: localStorage.getItem(STORAGE_KEYS.activeSessionId) || "",
     uploadedFiles: safeJsonParse(localStorage.getItem(STORAGE_KEYS.files), []),
+    notes: safeJsonParse(localStorage.getItem(STORAGE_KEYS.notes), []),
     sources: [],
     settings: Object.assign(
       {
@@ -173,6 +175,7 @@
     localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(state.sessions.slice(-60)));
     localStorage.setItem(STORAGE_KEYS.activeSessionId, state.activeSessionId || "");
     localStorage.setItem(STORAGE_KEYS.files, JSON.stringify(state.uploadedFiles.slice(-30)));
+    localStorage.setItem(STORAGE_KEYS.notes, JSON.stringify(state.notes.slice(-200)));
     localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(state.settings));
   }
 
@@ -208,6 +211,25 @@
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
+  }
+
+  function safeSlug(s) {
+    return (
+      String(s || "gezehegn_ai")
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "_")
+        .slice(0, 40) || "gezehegn_ai"
+    );
+  }
+
+  function downloadBlob(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function setStatus(text) {
@@ -466,6 +488,174 @@
     }
   }
 
+  // ---------- Save / Export Helpers (DOC/DOCX, PDF, Note, MD, TXT, CSV, JSON, HTML, Copy) ----------
+  async function saveAsNote(title, content) {
+    const cleanTitle = (title || "Untitled Note").slice(0, 120);
+    const entry = {
+      id: `note_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      content: content || "",
+      sessionId: state.activeSessionId || "",
+      createdAt: new Date().toISOString(),
+    };
+    state.notes.unshift(entry);
+    saveState();
+
+    if (state.token) {
+      try {
+        const resp = await apiFetch("/notes", {
+          method: "POST",
+          body: JSON.stringify({
+            title: cleanTitle,
+            content: content || "",
+            session_id: state.activeSessionId || "",
+          }),
+        });
+        if (resp.ok) {
+          const saved = await resp.json();
+          entry.id = saved.id || entry.id;
+          saveState();
+          notify(`Saved to Notes (synced): "${cleanTitle}"`);
+          return entry;
+        }
+      } catch {
+        // keep local note
+      }
+    }
+    notify(`Saved to Notes (local): "${cleanTitle}"`);
+    return entry;
+  }
+
+  async function exportDocx(prompt, reply, title = "Gezehegn AI — Response") {
+    try {
+      const resp = await apiFetch("/export/docx", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt,
+          reply,
+          model: state.settings.model,
+          timestamp: new Date().toISOString(),
+        }),
+      });
+      if (!resp.ok) return notify("DOCX export failed.", "error");
+      const blob = await resp.blob();
+      downloadBlob(blob, `${safeSlug(title)}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    } catch (err) {
+      notify(`DOCX error: ${err.message}`, "error");
+    }
+  }
+
+  async function exportPdf(prompt, reply, title = "Gezehegn AI — Response") {
+    try {
+      const resp = await apiFetch("/export/pdf", {
+        method: "POST",
+        body: JSON.stringify({ prompt, reply, title }),
+      });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        downloadBlob(blob, `${safeSlug(title)}.pdf`, "application/pdf");
+        return;
+      }
+    } catch {
+      // fallback to print dialog
+    }
+    window.print();
+  }
+
+  async function exportHtml(prompt, reply, title = "Gezehegn AI — Response") {
+    try {
+      const resp = await apiFetch("/export/html", {
+        method: "POST",
+        body: JSON.stringify({ prompt, reply, title }),
+      });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        downloadBlob(blob, `${safeSlug(title)}.html`, "text/html");
+        return;
+      }
+    } catch {
+      // fallback below
+    }
+    const html = `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title><pre>${escapeHtml(reply)}</pre>`;
+    downloadBlob(html, `${safeSlug(title)}.html`, "text/html");
+  }
+
+  function exportAsFormat(format, { prompt = "", reply = "", title = "Gezehegn AI" } = {}) {
+    switch (format) {
+      case "doc":
+      case "docx":
+        return exportDocx(prompt || "Prompt", reply || "", title);
+      case "pdf":
+        return exportPdf(prompt || "Prompt", reply || "", title);
+      case "note":
+        return saveAsNote(title, reply || prompt);
+      case "md":
+        return downloadBlob(`# ${title}\n\n${reply}`, `${safeSlug(title)}.md`, "text/markdown");
+      case "txt":
+        return downloadBlob(reply, `${safeSlug(title)}.txt`, "text/plain");
+      case "csv": {
+        const esc = (v) => `"${String(v || "").replace(/"/g, '""')}"`;
+        return downloadBlob(
+          `title,prompt,reply\n${esc(title)},${esc(prompt)},${esc(reply)}`,
+          `${safeSlug(title)}.csv`,
+          "text/csv"
+        );
+      }
+      case "json":
+        return downloadBlob(
+          JSON.stringify({ title, prompt, reply, savedAt: new Date().toISOString() }, null, 2),
+          `${safeSlug(title)}.json`,
+          "application/json"
+        );
+      case "html":
+        return exportHtml(prompt, reply, title);
+      case "copy":
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(reply || "").then(
+            () => notify("Copied to clipboard."),
+            () => notify("Copy failed.", "error")
+          );
+        }
+        return;
+      default:
+        return notify(`Unknown format: ${format}`, "error");
+    }
+  }
+
+  function exportSession(format) {
+    const sess = ensureActiveSession();
+    const msgs = sess.messages || [];
+    const combinedReply = msgs.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
+    const firstUser = msgs.find((m) => m.role === "user")?.content || sess.title || "Session";
+
+    if (format === "note") {
+      return saveAsNote(sess.title || "Session Note", combinedReply);
+    }
+    if (format === "docx" || format === "doc") {
+      return exportDocx(firstUser, combinedReply, sess.title);
+    }
+    if (format === "pdf") {
+      return exportPdf(firstUser, combinedReply, sess.title);
+    }
+    if (format === "html") {
+      return exportHtml(firstUser, combinedReply, sess.title);
+    }
+    if (format === "md") {
+      const content = `# ${sess.title}\n\n` + msgs.map((m) => `**${m.role}:** ${m.content}`).join("\n\n");
+      return downloadBlob(content, `${sess.id}.md`, "text/markdown");
+    }
+    if (format === "json") {
+      return downloadBlob(JSON.stringify(sess, null, 2), `${sess.id}.json`, "application/json");
+    }
+    if (format === "csv") {
+      const content =
+        "role,content\n" +
+        msgs.map((m) => `"${m.role}","${String(m.content || "").replace(/"/g, '""')}"`).join("\n");
+      return downloadBlob(content, `${sess.id}.csv`, "text/csv");
+    }
+    return downloadBlob(combinedReply, `${sess.id}.txt`, "text/plain");
+  }
+
   function buildMessageElement(msg, sessionPrompt = "") {
     const wrap = document.createElement("div");
     wrap.className = `msg msg-${msg.role}`;
@@ -516,6 +706,41 @@
       docxBtn.textContent = "DOCX";
       docxBtn.addEventListener("click", () => exportDocx(sessionPrompt || "Prompt", msg.content || ""));
       actions.appendChild(docxBtn);
+
+      const pdfBtn = document.createElement("button");
+      pdfBtn.type = "button";
+      pdfBtn.className = "pill-btn";
+      pdfBtn.textContent = "PDF";
+      pdfBtn.addEventListener("click", () => exportPdf(sessionPrompt || "Prompt", msg.content || ""));
+      actions.appendChild(pdfBtn);
+
+      const noteBtn = document.createElement("button");
+      noteBtn.type = "button";
+      noteBtn.className = "pill-btn";
+      noteBtn.textContent = "Save Note";
+      noteBtn.addEventListener("click", () => saveAsNote(sessionPrompt || "AI Note", msg.content || ""));
+      actions.appendChild(noteBtn);
+
+      const moreSelect = document.createElement("select");
+      moreSelect.className = "pill-select";
+      moreSelect.innerHTML =
+        '<option value="">Save as…</option>' +
+        '<option value="copy">Copy Text</option>' +
+        '<option value="md">Markdown (.md)</option>' +
+        '<option value="txt">Text (.txt)</option>' +
+        '<option value="csv">CSV (.csv)</option>' +
+        '<option value="json">JSON (.json)</option>' +
+        '<option value="html">HTML (.html)</option>';
+      moreSelect.addEventListener("change", () => {
+        if (!moreSelect.value) return;
+        exportAsFormat(moreSelect.value, {
+          prompt: sessionPrompt || "Prompt",
+          reply: msg.content || "",
+          title: sessionPrompt || "Gezehegn AI Response",
+        });
+        moreSelect.value = "";
+      });
+      actions.appendChild(moreSelect);
 
       wrap.appendChild(actions);
     }
@@ -585,61 +810,6 @@
     utter.lang = state.settings.voiceLang || "en-US";
     utter.rate = Number(state.settings.voiceRate) || 1.0;
     window.speechSynthesis.speak(utter);
-  }
-
-  async function exportDocx(prompt, reply) {
-    try {
-      const resp = await apiFetch("/export/docx", {
-        method: "POST",
-        body: JSON.stringify({
-          prompt,
-          reply,
-          model: state.settings.model,
-          timestamp: new Date().toISOString(),
-        }),
-      });
-      if (!resp.ok) return notify("DOCX export failed.", "error");
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "gezehegn_response.docx";
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      notify(`DOCX error: ${err.message}`, "error");
-    }
-  }
-
-  function exportSession(format) {
-    const sess = ensureActiveSession();
-    const msgs = sess.messages || [];
-    let content = "";
-    let mime = "text/plain";
-    let ext = "txt";
-
-    if (format === "md") {
-      ext = "md";
-      content = `# ${sess.title}\n\n` + msgs.map((m) => `**${m.role}:** ${m.content}`).join("\n\n");
-    } else if (format === "json") {
-      ext = "json";
-      mime = "application/json";
-      content = JSON.stringify(sess, null, 2);
-    } else if (format === "csv") {
-      ext = "csv";
-      mime = "text/csv";
-      content = "role,content\n" + msgs.map((m) => `"${m.role}","${String(m.content || "").replace(/"/g, '""')}"`).join("\n");
-    } else {
-      content = msgs.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
-    }
-
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${sess.id}.${ext}`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
 
   // ---------- Streaming Chat ----------
@@ -921,15 +1091,11 @@
       if (!resp.ok) return notify(data.detail || "Book generation failed.", "error");
       if (data.docx_base64) {
         const bytes = Uint8Array.from(atob(data.docx_base64), (c) => c.charCodeAt(0));
-        const blob = new Blob([bytes], {
-          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = data.filename || "book.docx";
-        a.click();
-        URL.revokeObjectURL(url);
+        downloadBlob(
+          bytes,
+          data.filename || "book.docx",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        );
       }
       const sess = ensureActiveSession();
       sess.messages.push({
@@ -1009,4 +1175,217 @@
     }
   }
 
-  function enqueuePcm16Base64(b64, sampleRate =
+  function enqueuePcm16Base64(b64, sampleRate = 24000) {
+    if (!b64 || !state.settings.voiceReply) return;
+    const raw = atob(b64);
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    const int16 = new Int16Array(bytes.buffer);
+    const float32 = new Float32Array(int16.length);
+    for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
+    state.playbackQueue.push({ float32, sampleRate });
+    if (!state.isPlayingAudio) drainPlaybackQueue();
+  }
+
+  function drainPlaybackQueue() {
+    if (!state.playbackQueue.length) {
+      state.isPlayingAudio = false;
+      return;
+    }
+    state.isPlayingAudio = true;
+    const item = state.playbackQueue.shift();
+    if (!state.audioCtxOut) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      state.audioCtxOut = new AudioCtx({ sampleRate: item.sampleRate || 24000 });
+    }
+    if (state.audioCtxOut.state === "suspended") {
+      state.audioCtxOut.resume().catch(() => {});
+    }
+    const buf = state.audioCtxOut.createBuffer(1, item.float32.length, item.sampleRate || 24000);
+    buf.copyToChannel(item.float32, 0);
+    const src = state.audioCtxOut.createBufferSource();
+    src.buffer = buf;
+    src.connect(state.audioCtxOut.destination);
+    state.currentAudioSource = src;
+    src.onended = () => {
+      state.currentAudioSource = null;
+      drainPlaybackQueue();
+    };
+    src.start();
+  }
+
+  function floatTo16BitPcmBase64(float32) {
+    const out = new Int16Array(float32.length);
+    for (let i = 0; i < float32.length; i++) {
+      const s = Math.max(-1, Math.min(1, float32[i]));
+      out[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+    }
+    const bytes = new Uint8Array(out.buffer);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+
+  async function startMicPcm16Stream() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    state.audioCtxIn = new AudioCtx({ sampleRate: 16000 });
+    state.micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true },
+    });
+    state.micSource = state.audioCtxIn.createMediaStreamSource(state.micStream);
+    state.micProcessor = state.audioCtxIn.createScriptProcessor(4096, 1, 1);
+    state.micProcessor.onaudioprocess = (ev) => {
+      if (!state.liveWs || state.liveWs.readyState !== WebSocket.OPEN || !state.liveReady) return;
+      const ch = ev.inputBuffer.getChannelData(0);
+
+      let energy = 0;
+      for (let i = 0; i < ch.length; i += 8) energy += ch[i] * ch[i];
+      const rms = Math.sqrt(energy / (ch.length / 8));
+      if (rms > 0.045 && state.isPlayingAudio) {
+        stopPlaybackQueue();
+      }
+
+      const b64 = floatTo16BitPcmBase64(ch);
+      state.liveWs.send(JSON.stringify({ type: "audio_pcm", sample_rate: 16000, audio_base64: b64 }));
+    };
+    state.micSource.connect(state.micProcessor);
+    state.micProcessor.connect(state.audioCtxIn.destination);
+  }
+
+  function startSpeechRecognitionFallback() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return setLiveStatus("Voice: fallback unavailable");
+    const rec = new SR();
+    rec.lang = state.settings.voiceLang || "en-US";
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const txt = ev.results[ev.results.length - 1]?.[0]?.transcript?.trim();
+      if (txt) sendChat(txt);
+    };
+    rec.onerror = () => setLiveStatus("Voice: mic error");
+    rec.start();
+    state.recognition = rec;
+    setLiveStatus("Voice: speech fallback");
+  }
+
+  async function startLiveSession() {
+    if (!state.token || state.liveActive) return;
+    state.liveActive = true;
+    state.liveReady = false;
+    setLiveStatus("Voice: connecting...");
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!state.audioCtxOut) state.audioCtxOut = new AudioCtx({ sampleRate: 24000 });
+    if (state.audioCtxOut.state === "suspended") {
+      try {
+        await state.audioCtxOut.resume();
+      } catch {
+        // ignore
+      }
+    }
+
+    const wsUrl = `${wsUrlFromHttp(state.backendUrl)}/live?token=${encodeURIComponent(state.token)}`;
+    const ws = new WebSocket(wsUrl, [`bearer.${state.token}`]);
+    state.liveWs = ws;
+
+    let liveMsgRef = null;
+    let liveBodyEl = null;
+
+    ws.onopen = async () => {
+      ws.send(JSON.stringify({ type: "session_start", mode: state.settings.mode }));
+      state.pingTimer = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping" }));
+      }, 25000);
+      try {
+        await startMicPcm16Stream();
+      } catch (err) {
+        notify(`Mic error: ${err.message}`, "error");
+      }
+    };
+
+    ws.onmessage = (ev) => {
+      if (ev.data === "pong") return;
+      const msg = safeJsonParse(ev.data, null);
+      if (!msg) return;
+
+      if (msg.type === "ready") {
+        state.liveReady = true;
+        setLiveStatus(`Voice: duplex (${msg.model || "live"})`);
+      } else if (msg.type === "interrupted") {
+        stopPlaybackQueue();
+        if (liveMsgRef) liveMsgRef.content = "";
+      } else if (msg.type === "audio_delta") {
+        enqueuePcm16Base64(msg.audio_base64, msg.sample_rate || 24000);
+      } else if (msg.type === "user_transcript" && msg.text) {
+        const sess = ensureActiveSession();
+        const userMsg = { role: "user", content: msg.text };
+        sess.messages.push(userMsg);
+        if (els.welcome) els.welcome.classList.add("hidden");
+        els.chatScroll?.appendChild(buildMessageElement(userMsg));
+        if (els.chatScroll) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+        saveState();
+      } else if (msg.type === "delta" || msg.type === "transcript") {
+        const chunk = msg.delta || msg.text || "";
+        if (!chunk) return;
+        if (!liveMsgRef) {
+          const sess = ensureActiveSession();
+          liveMsgRef = { role: "assistant", content: "" };
+          sess.messages.push(liveMsgRef);
+          if (els.welcome) els.welcome.classList.add("hidden");
+          const el = buildMessageElement(liveMsgRef);
+          liveBodyEl = el.querySelector(".msg-body");
+          els.chatScroll?.appendChild(el);
+        }
+        liveMsgRef.content += chunk;
+        if (liveBodyEl) renderRichMarkdown(liveBodyEl, liveMsgRef.content);
+        if (els.chatScroll) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+      } else if (msg.type === "done") {
+        if (liveMsgRef && liveMsgRef.content) saveState();
+        liveMsgRef = null;
+        liveBodyEl = null;
+      } else if (msg.type === "error") {
+        notify(`Live error: ${msg.detail || "unknown"}`, "error");
+      }
+    };
+
+    ws.onclose = (ev) => {
+      const wasReady = state.liveReady;
+      liveMsgRef = null;
+      liveBodyEl = null;
+      cleanupLiveResources(false);
+      if (!wasReady && ev.code !== 1000) startSpeechRecognitionFallback();
+    };
+
+    ws.onerror = () => setLiveStatus("Voice: WS error");
+  }
+
+  function cleanupLiveResources(closeSocket = true) {
+    state.liveActive = false;
+    state.liveReady = false;
+    if (state.pingTimer) {
+      clearInterval(state.pingTimer);
+      state.pingTimer = null;
+    }
+    if (state.recognition) {
+      try {
+        state.recognition.stop();
+      } catch {
+        // ignore
+      }
+      state.recognition = null;
+    }
+    if (state.micProcessor) {
+      try {
+        state.micProcessor.disconnect();
+      } catch {
+        // ignore
+      }
+      state.micProcessor = null;
+    }
+    if (state.micSource) {
+      try {
+        state.micSource.disconnect();
+      } catch {
