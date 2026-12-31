@@ -1,4 +1,4 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Save DOC/PDF/Note/More, Notes Modal) */
 (() => {
   "use strict";
 
@@ -106,6 +106,7 @@
       "modelSelect",
       "userBadge",
       "quotaBadge",
+      "toggleNotesBtn",
       "toggleSourcesBtn",
       "adminToggleBtn",
       "logoutAllBtn",
@@ -118,6 +119,11 @@
       "sourcesPanel",
       "closeSourcesBtn",
       "sourcesPanelBody",
+      "notesModal",
+      "refreshNotesBtn",
+      "closeNotesBtn",
+      "notesSearchInput",
+      "notesList",
       "status",
       "statusActionBtn",
       "activeChips",
@@ -223,7 +229,7 @@
   }
 
   function downloadBlob(content, filename, mime) {
-    const blob = new Blob([content], { type: mime });
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -319,7 +325,7 @@
         // try next path
       }
     }
-    els.backendHint.textContent = `Cold-start/check timed out; you can still try Login/Register`;
+    els.backendHint.textContent = "Cold-start/check timed out; you can still try Login/Register";
     return false;
   }
 
@@ -407,12 +413,14 @@
       renderSessionList();
       renderChat();
       renderChips();
+      syncNotesFromServer();
       notify(state.authMode === "register" ? "Account registered." : "Signed in.");
       if (state.user?.role === "admin") loadAdminUsers();
     } catch (err) {
-      const msg = err?.name === "AbortError"
-        ? "Request timed out while waking Render. Try again."
-        : `Network error: ${err?.message || "Failed to fetch"}`;
+      const msg =
+        err?.name === "AbortError"
+          ? "Request timed out while waking Render. Try again."
+          : `Network error: ${err?.message || "Failed to fetch"}`;
       if (els.authError) els.authError.textContent = msg;
     } finally {
       if (els.authSubmitBtn) {
@@ -488,6 +496,107 @@
     }
   }
 
+  // ---------- Notes Helpers ----------
+  function normalizeNote(n) {
+    return {
+      id: String(n.id || `note_${Date.now()}`),
+      title: String(n.title || "Untitled Note"),
+      content: String(n.content || ""),
+      sessionId: String(n.session_id || n.sessionId || ""),
+      createdAt: String(n.created_at || n.createdAt || new Date().toISOString()),
+    };
+  }
+
+  async function syncNotesFromServer() {
+    if (!state.token) return;
+    try {
+      const resp = await apiFetch("/notes");
+      if (!resp.ok) return;
+      const data = await resp.json().catch(() => ({}));
+      const serverNotes = Array.isArray(data.notes) ? data.notes.map(normalizeNote) : [];
+      const byId = new Map(serverNotes.map((n) => [n.id, n]));
+      for (const localNote of state.notes) {
+        if (!byId.has(localNote.id)) byId.set(localNote.id, normalizeNote(localNote));
+      }
+      state.notes = Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      saveState();
+      renderNotesModal();
+    } catch {
+      // keep local cache
+    }
+  }
+
+  async function deleteNote(noteId) {
+    state.notes = state.notes.filter((n) => n.id !== noteId);
+    saveState();
+    renderNotesModal();
+
+    if (state.token) {
+      try {
+        const resp = await apiFetch(`/notes/${encodeURIComponent(noteId)}`, { method: "DELETE" });
+        if (resp.ok) {
+          notify("Note deleted.");
+          return;
+        }
+      } catch {
+        // ignore network error after local removal
+      }
+    }
+    notify("Note removed locally.");
+  }
+
+  function renderNotesModal() {
+    if (!els.notesList) return;
+    const q = (els.notesSearchInput?.value || "").trim().toLowerCase();
+    const items = state.notes.filter((n) => {
+      if (!q) return true;
+      return `${n.title} ${n.content}`.toLowerCase().includes(q);
+    });
+
+    if (!items.length) {
+      els.notesList.innerHTML = "<p>No saved notes match your view.</p>";
+      return;
+    }
+
+    els.notesList.innerHTML = "";
+    for (const note of items) {
+      const card = document.createElement("div");
+      card.className = "note-card";
+      card.innerHTML = `
+        <div class="note-card-head">
+          <strong>${escapeHtml(note.title)}</strong>
+          <span class="note-card-meta">${escapeHtml(new Date(note.createdAt).toLocaleString())}</span>
+        </div>
+        <div class="note-card-body">${escapeHtml(note.content)}</div>
+        <div class="note-card-actions">
+          <button type="button" class="pill-btn note-copy">Copy</button>
+          <button type="button" class="pill-btn note-md">MD</button>
+          <button type="button" class="pill-btn note-del">Delete</button>
+        </div>
+      `;
+      card.querySelector(".note-copy")?.addEventListener("click", () =>
+        exportAsFormat("copy", { title: note.title, reply: note.content })
+      );
+      card.querySelector(".note-md")?.addEventListener("click", () =>
+        exportAsFormat("md", { title: note.title, reply: note.content })
+      );
+      card.querySelector(".note-del")?.addEventListener("click", () => deleteNote(note.id));
+      els.notesList.appendChild(card);
+    }
+  }
+
+  function openNotesModal() {
+    els.notesModal?.classList.remove("hidden");
+    els.toggleNotesBtn?.setAttribute("aria-expanded", "true");
+    renderNotesModal();
+    syncNotesFromServer();
+  }
+
+  function closeNotesModal() {
+    els.notesModal?.classList.add("hidden");
+    els.toggleNotesBtn?.setAttribute("aria-expanded", "false");
+  }
+
   // ---------- Save / Export Helpers (DOC/DOCX, PDF, Note, MD, TXT, CSV, JSON, HTML, Copy) ----------
   async function saveAsNote(title, content) {
     const cleanTitle = (title || "Untitled Note").slice(0, 120);
@@ -539,7 +648,11 @@
       });
       if (!resp.ok) return notify("DOCX export failed.", "error");
       const blob = await resp.blob();
-      downloadBlob(blob, `${safeSlug(title)}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      downloadBlob(
+        blob,
+        `${safeSlug(title)}.docx`,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      );
     } catch (err) {
       notify(`DOCX error: ${err.message}`, "error");
     }
@@ -628,18 +741,10 @@
     const combinedReply = msgs.map((m) => `${m.role.toUpperCase()}: ${m.content}`).join("\n\n");
     const firstUser = msgs.find((m) => m.role === "user")?.content || sess.title || "Session";
 
-    if (format === "note") {
-      return saveAsNote(sess.title || "Session Note", combinedReply);
-    }
-    if (format === "docx" || format === "doc") {
-      return exportDocx(firstUser, combinedReply, sess.title);
-    }
-    if (format === "pdf") {
-      return exportPdf(firstUser, combinedReply, sess.title);
-    }
-    if (format === "html") {
-      return exportHtml(firstUser, combinedReply, sess.title);
-    }
+    if (format === "note") return saveAsNote(sess.title || "Session Note", combinedReply);
+    if (format === "docx" || format === "doc") return exportDocx(firstUser, combinedReply, sess.title);
+    if (format === "pdf") return exportPdf(firstUser, combinedReply, sess.title);
+    if (format === "html") return exportHtml(firstUser, combinedReply, sess.title);
     if (format === "md") {
       const content = `# ${sess.title}\n\n` + msgs.map((m) => `**${m.role}:** ${m.content}`).join("\n\n");
       return downloadBlob(content, `${sess.id}.md`, "text/markdown");
@@ -1389,3 +1494,285 @@
       try {
         state.micSource.disconnect();
       } catch {
+        // ignore
+      }
+      state.micSource = null;
+    }
+    if (state.micStream) {
+      state.micStream.getTracks().forEach((t) => t.stop());
+      state.micStream = null;
+    }
+    if (state.audioCtxIn) {
+      state.audioCtxIn.close().catch(() => {});
+      state.audioCtxIn = null;
+    }
+    stopPlaybackQueue();
+    if (closeSocket && state.liveWs) {
+      try {
+        state.liveWs.close(1000);
+      } catch {
+        // ignore
+      }
+    }
+    state.liveWs = null;
+    setLiveStatus("Voice: idle");
+  }
+
+  function stopLiveSession() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    cleanupLiveResources(true);
+  }
+
+  function openDrawer() {
+    els.sidebar?.classList.add("open");
+    els.drawerBackdrop?.classList.remove("hidden");
+  }
+
+  function closeDrawer() {
+    els.sidebar?.classList.remove("open");
+    els.drawerBackdrop?.classList.add("hidden");
+  }
+
+  // ---------- Event Binding ----------
+  function bindEvents() {
+    if (els.backendUrlInput) {
+      els.backendUrlInput.value = state.backendUrl;
+      els.backendUrlInput.addEventListener("change", () => {
+        state.backendUrl = (els.backendUrlInput.value || DEFAULT_BACKEND_URL).trim().replace(/\/+$/, "");
+        saveState();
+        checkBackendHealth();
+      });
+    }
+
+    els.tabLogin?.addEventListener("click", () => setAuthMode("login"));
+    els.tabRegister?.addEventListener("click", () => setAuthMode("register"));
+    els.authForm?.addEventListener("submit", handleAuthSubmit);
+    els.logoutBtn?.addEventListener("click", () => signOut(false));
+    els.logoutAllBtn?.addEventListener("click", () => signOut(true));
+
+    els.toggleSidebarBtn?.addEventListener("click", openDrawer);
+    els.closeDrawerBtn?.addEventListener("click", closeDrawer);
+    els.drawerBackdrop?.addEventListener("click", closeDrawer);
+
+    els.newChatBtn?.addEventListener("click", () => {
+      const sess = {
+        id: `sess_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: "New Chat",
+        createdAt: new Date().toISOString(),
+        messages: [],
+      };
+      state.sessions.unshift(sess);
+      state.activeSessionId = sess.id;
+      saveState();
+      renderSessionList();
+      renderChat();
+      closeDrawer();
+    });
+
+    els.statusActionBtn?.addEventListener("click", () => els.newChatBtn?.click());
+    els.historySearch?.addEventListener("input", renderSessionList);
+    els.searchBox?.addEventListener("input", renderChat);
+
+    els.exportMdBtn?.addEventListener("click", () => exportSession("md"));
+    els.expTxt?.addEventListener("click", () => exportSession("txt"));
+    els.expCsv?.addEventListener("click", () => exportSession("csv"));
+    els.exportJsonBtn?.addEventListener("click", () => exportSession("json"));
+    els.expPdf?.addEventListener("click", () => exportSession("pdf"));
+    els.clearBtn?.addEventListener("click", () => {
+      const sess = ensureActiveSession();
+      sess.messages = [];
+      saveState();
+      renderChat();
+    });
+
+    els.toggleNotesBtn?.addEventListener("click", openNotesModal);
+    els.closeNotesBtn?.addEventListener("click", closeNotesModal);
+    els.refreshNotesBtn?.addEventListener("click", syncNotesFromServer);
+    els.notesSearchInput?.addEventListener("input", renderNotesModal);
+    els.notesModal?.addEventListener("click", (e) => {
+      if (e.target === els.notesModal) closeNotesModal();
+    });
+
+    els.toggleSourcesBtn?.addEventListener("click", () => {
+      const hidden = els.sourcesPanel?.classList.toggle("hidden");
+      els.toggleSourcesBtn?.setAttribute("aria-expanded", String(!hidden));
+      renderSourcesPanel();
+    });
+    els.closeSourcesBtn?.addEventListener("click", () => {
+      els.sourcesPanel?.classList.add("hidden");
+      els.toggleSourcesBtn?.setAttribute("aria-expanded", "false");
+    });
+
+    els.adminToggleBtn?.addEventListener("click", () => {
+      const hidden = els.adminPanel?.classList.toggle("hidden");
+      if (!hidden) loadAdminUsers();
+    });
+    els.refreshUsersBtn?.addEventListener("click", loadAdminUsers);
+
+    const syncSettings = () => {
+      if (els.modelSelect) state.settings.model = els.modelSelect.value;
+      if (els.aiMode) state.settings.mode = els.aiMode.value;
+      if (els.outputFormatSelect) state.settings.outputFormat = els.outputFormatSelect.value;
+      if (els.personalToggle) state.settings.personalMode = els.personalToggle.checked;
+      if (els.webSearchToggle) state.settings.webSearch = els.webSearchToggle.checked;
+      if (els.autoSpeakToggle) state.settings.autoSpeak = els.autoSpeakToggle.checked;
+      if (els.voiceReplyToggle) state.settings.voiceReply = els.voiceReplyToggle.checked;
+      if (els.voiceLangSelect) state.settings.voiceLang = els.voiceLangSelect.value;
+      if (els.voiceRateInput) state.settings.voiceRate = Number(els.voiceRateInput.value) || 1.0;
+      saveState();
+    };
+
+    if (els.modelSelect) els.modelSelect.value = state.settings.model;
+    if (els.aiMode) els.aiMode.value = state.settings.mode;
+    if (els.outputFormatSelect) els.outputFormatSelect.value = state.settings.outputFormat;
+    if (els.personalToggle) els.personalToggle.checked = state.settings.personalMode;
+    if (els.webSearchToggle) els.webSearchToggle.checked = state.settings.webSearch;
+    if (els.autoSpeakToggle) els.autoSpeakToggle.checked = state.settings.autoSpeak;
+    if (els.voiceReplyToggle) els.voiceReplyToggle.checked = state.settings.voiceReply;
+    if (els.voiceLangSelect) els.voiceLangSelect.value = state.settings.voiceLang;
+    if (els.voiceRateInput) els.voiceRateInput.value = String(state.settings.voiceRate);
+
+    for (const el of [
+      els.modelSelect,
+      els.aiMode,
+      els.outputFormatSelect,
+      els.personalToggle,
+      els.webSearchToggle,
+      els.autoSpeakToggle,
+      els.voiceReplyToggle,
+      els.voiceLangSelect,
+      els.voiceRateInput,
+    ]) {
+      el?.addEventListener("change", syncSettings);
+    }
+
+    els.toolsBtn?.addEventListener("click", () => els.toolsMenu?.classList.toggle("hidden"));
+    els.menuUploadBtn?.addEventListener("click", () => {
+      els.toolsMenu?.classList.add("hidden");
+      els.fileInput?.click();
+    });
+    els.fileInput?.addEventListener("change", (e) => {
+      uploadFiles(e.target.files);
+      e.target.value = "";
+    });
+    els.menuSourceBtn?.addEventListener("click", () => {
+      els.toolsMenu?.classList.add("hidden");
+      const src = (window.prompt("Enter source URL or citation:") || "").trim();
+      if (src) {
+        state.sources.push(src);
+        saveState();
+        renderChips();
+      }
+    });
+    els.menuScreenBtn?.addEventListener("click", () => {
+      els.toolsMenu?.classList.add("hidden");
+      notify("Screen selection is not available in this browser build.");
+    });
+    els.menuImageBtn?.addEventListener("click", () => {
+      els.toolsMenu?.classList.add("hidden");
+      runImageTool();
+    });
+    els.menuMusicBtn?.addEventListener("click", () => {
+      els.toolsMenu?.classList.add("hidden");
+      runMusicTool();
+    });
+    els.menuVideoBtn?.addEventListener("click", () => {
+      els.toolsMenu?.classList.add("hidden");
+      runVideoTool();
+    });
+    els.menuSkillsBtn?.addEventListener("click", () => {
+      els.skillsSubmenu?.classList.toggle("hidden");
+      if (els.skillsSubmenu && !els.skillsSubmenu.innerHTML) {
+        els.skillsSubmenu.innerHTML =
+          '<button type="button" class="menu-item" data-cmd="/deep ">/deep (rigorous analysis)</button>' +
+          '<button type="button" class="menu-item" data-cmd="/steps ">/steps (step-by-step)</button>' +
+          '<button type="button" class="menu-item" data-action="book">Generate Book (.docx)</button>';
+        els.skillsSubmenu.querySelectorAll("button").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const action = btn.getAttribute("data-action");
+            els.skillsSubmenu?.classList.add("hidden");
+            els.toolsMenu?.classList.add("hidden");
+            if (action === "book") {
+              runBookTool();
+              return;
+            }
+            if (els.promptInput) {
+              els.promptInput.value = (btn.getAttribute("data-cmd") || "") + els.promptInput.value;
+              els.promptInput.focus();
+            }
+          });
+        });
+      }
+    });
+
+    document.querySelectorAll(".starter-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        const p = card.getAttribute("data-prompt") || "";
+        if (p) sendChat(p);
+      });
+    });
+
+    els.sendBtn?.addEventListener("click", () => {
+      const txt = (els.promptInput?.value || "").trim();
+      if (!txt) return;
+      els.promptInput.value = "";
+      sendChat(txt);
+    });
+
+    els.promptInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        els.sendBtn?.click();
+      }
+    });
+
+    els.stopBtn?.addEventListener("click", () => state.abortController?.abort());
+
+    els.voiceMenuBtn?.addEventListener("click", () => {
+      const hidden = els.voicePopover?.classList.toggle("hidden");
+      els.voiceMenuBtn?.setAttribute("aria-expanded", String(!hidden));
+    });
+
+    els.liveToggleBtn?.addEventListener("click", () => {
+      if (state.liveActive) stopLiveSession();
+      else startLiveSession();
+    });
+    els.stopVoiceBtn?.addEventListener("click", stopLiveSession);
+    els.micBtn?.addEventListener("click", () => {
+      if (state.liveActive) stopLiveSession();
+      else startLiveSession();
+    });
+
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      if (els.toolsMenu && !els.toolsMenu.contains(t) && !els.toolsBtn?.contains(t)) {
+        els.toolsMenu.classList.add("hidden");
+        els.skillsSubmenu?.classList.add("hidden");
+      }
+      if (els.voicePopover && !els.voicePopover.contains(t) && !els.voiceMenuBtn?.contains(t)) {
+        els.voicePopover.classList.add("hidden");
+        els.voiceMenuBtn?.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && els.notesModal && !els.notesModal.classList.contains("hidden")) {
+        closeNotesModal();
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    cacheElements();
+    bindEvents();
+    checkBackendHealth();
+    syncAuthVisibility();
+    renderSessionList();
+    renderChat();
+    renderChips();
+    if (state.token) {
+      refreshMe();
+      syncNotesFromServer();
+    }
+  });
+})();
