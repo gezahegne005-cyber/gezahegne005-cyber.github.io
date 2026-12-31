@@ -462,7 +462,13 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 .citations a:hover { text-decoration: underline; }
 
 /* Message Actions + Hover-Only Overflow Menu */
-.msg-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.msg-actions {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+}
 .msg.bot .msg-actions,
 .msg-assistant .msg-actions {
   opacity: 0;
@@ -478,15 +484,29 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
   opacity: 1;
   pointer-events: auto;
 }
-.icon-action { width: 32px; height: 32px; border-radius: 999px; border: 1px solid #e2e8f0; background: #ffffff; color: #475569; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.icon-action {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
 .icon-action:hover { background: #f1f5f9; color: #0f172a; }
 .icon-action.active { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+.icon-action svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 .msg-more-wrap { position: relative; display: inline-flex; }
 .msg-more-menu {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
-  min-width: 175px;
+  min-width: 185px;
   background: #ffffff;
   border: 1px solid #cbd5e1;
   border-radius: 12px;
@@ -507,6 +527,9 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .msg-more-item:hover { background: #f1f5f9; }
 .msg-more-item.danger { color: #b91c1c; }
