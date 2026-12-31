@@ -11,6 +11,11 @@ html, body {
 }
 .hidden { display: none !important; }
 
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
 /* Toast Notifications */
 .toast-container {
   position: fixed;
@@ -21,6 +26,7 @@ html, body {
   flex-direction: column;
   gap: 8px;
   pointer-events: none;
+  max-width: min(420px, calc(100vw - 32px));
 }
 .toast {
   background: #0f172a;
@@ -29,6 +35,8 @@ html, body {
   border-radius: 12px;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.22);
   border: 1px solid rgba(255, 255, 255, 0.12);
   pointer-events: auto;
@@ -592,7 +600,8 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
 }
 .composer-card.drag-over, .composer-wrap.drag-over { border-color: #2563eb; background: #eff6ff; }
 .composer-meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #64748b; padding-bottom: 8px; border-bottom: 1px solid #f1f5f9; margin-bottom: 8px; gap: 8px; }
-.composer-meta button { border: 0; background: transparent; color: #0f172a; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; }
+.composer-meta #status { min-width: 0; overflow-wrap: anywhere; }
+.composer-meta button { border: 0; background: transparent; color: #0f172a; font-weight: 600; cursor: pointer; padding: 0; white-space: nowrap; flex: 0 0 auto; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chip { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 10px; font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
 .chip button, .chip-remove { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0; font-weight: 700; line-height: 1; }
@@ -721,5 +730,12 @@ table.admin-table th, table.admin-table td { border: 1px solid #e2e8f0; padding:
     width: auto;
     flex: none;
     z-index: 50;
+  }
+  .composer-card, .composer-wrap {
+    border-radius: 20px;
+    padding: 10px 12px;
+  }
+  .live-voice-bar, .live-bar {
+    flex-wrap: wrap;
   }
 }
