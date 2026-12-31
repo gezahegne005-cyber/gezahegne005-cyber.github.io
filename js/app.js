@@ -2,7 +2,7 @@
 (() => {
   "use strict";
 
-  const DEFAULT_BACKEND_URL = "https://gezehegn-ai-backend-1.onrender.com";
+  const DEFAULT_BACKEND_URL = "https://gezahegn-ai-backend-1.onrender.com";
   const HEALTH_TIMEOUT_MS = 75000;
   const AUTH_TIMEOUT_MS = 75000;
   const STORAGE_KEYS = {
