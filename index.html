@@ -121,6 +121,44 @@
         grid-template-columns: 1fr;
       }
     }
+
+    /* Lightweight webcam modal for desktop capture */
+    .webcam-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(2, 6, 23, 0.78);
+      padding: 16px;
+    }
+    .webcam-modal.hidden {
+      display: none;
+    }
+    .webcam-card {
+      width: min(560px, 100%);
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .webcam-card video {
+      width: 100%;
+      max-height: 60vh;
+      border-radius: 10px;
+      background: #000;
+      object-fit: cover;
+    }
+    .webcam-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
   </style>
 
   <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
@@ -233,7 +271,7 @@
           <div id="chatScroll" class="chat-scroll">
             <div id="welcome" class="welcome">
               <h1>How can I help you today?</h1>
-              <p>Ask questions, attach files, check citations, or run slash commands like <code>/deep</code>.</p>
+              <p>Ask questions, attach files, paste images (Ctrl+V), use the camera, or run slash commands like <code>/deep</code>.</p>
               <div class="starter-grid">
                 <button type="button" class="starter-card" data-prompt="Summarize the attached file into clear bullet points and action items.">
                   Summarize a file
@@ -336,11 +374,19 @@
             accept=".doc,.docx,.txt,.csv,.md,.pdf,.psd,.sav,.dta,.rds,.rdata"
             hidden
           />
+          <input
+            id="cameraInput"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+          />
           <label class="sr-only" for="promptInput">Message Gezahegn AI</label>
-          <textarea id="promptInput" rows="1" placeholder="Ask Gezahegn AI anything..."></textarea>
+          <textarea id="promptInput" rows="1" placeholder="Ask Gezahegn AI anything... (paste image with Ctrl+V)"></textarea>
 
           <div class="composer-foot composer-row">
             <button id="toolsBtn" class="icon-btn" type="button" title="Tools" aria-label="Open tools menu">+</button>
+            <button id="cameraBtn" class="icon-btn" type="button" title="Take photo with camera" aria-label="Take photo with camera">📷</button>
             <button id="micBtn" class="icon-btn" type="button" title="Voice input" aria-label="Toggle live voice">🎤</button>
             <select id="aiMode" class="role-select" title="Assistant role" aria-label="Assistant role">
               <option value="general">General</option>
@@ -354,6 +400,18 @@
           </div>
         </div>
       </main>
+    </div>
+  </div>
+
+  <div id="webcamModal" class="webcam-modal hidden" role="dialog" aria-modal="true" aria-label="Camera capture">
+    <div class="webcam-card">
+      <strong>Camera Capture</strong>
+      <video id="webcamVideo" autoplay playsinline></video>
+      <canvas id="webcamCanvas" hidden></canvas>
+      <div class="webcam-actions">
+        <button id="webcamCancelBtn" class="pill-btn" type="button">Cancel</button>
+        <button id="webcamCaptureBtn" class="pill-btn primary" type="button">Capture Photo</button>
+      </div>
     </div>
   </div>
 
@@ -371,5 +429,115 @@
       <div id="notesList" class="notes-list"></div>
     </div>
   </div>
+
+  <script>
+    (() => {
+      window.gezahegnPendingAttachments = window.gezahegnPendingAttachments || [];
+
+      function fileToAttachment(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const raw = String(reader.result || "");
+            const base64 = raw.includes(",") ? raw.split(",")[1] : raw;
+            resolve({
+              name: file.name || `image_${Date.now()}.png`,
+              mime_type: file.type || "image/png",
+              data_base64: base64,
+            });
+          };
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function addAttachmentChip(att) {
+        window.gezahegnPendingAttachments.push(att);
+        const chips = document.getElementById("activeChips");
+        if (chips) {
+          const chip = document.createElement("span");
+          chip.className = "chip";
+          chip.textContent = `🖼 ${att.name}`;
+          chips.appendChild(chip);
+        }
+        const status = document.getElementById("status");
+        if (status) status.textContent = `Attached ${att.name}`;
+      }
+
+      // Clipboard image paste (Ctrl+V / Cmd+V)
+      document.addEventListener("paste", async (event) => {
+        const items = Array.from(event.clipboardData?.items || []);
+        const imageItems = items.filter((it) => it.type && it.type.startsWith("image/"));
+        if (!imageItems.length) return;
+        event.preventDefault();
+        for (const it of imageItems) {
+          const file = it.getAsFile();
+          if (!file) continue;
+          const att = await fileToAttachment(file);
+          addAttachmentChip(att);
+        }
+      });
+
+      // Camera button (desktop webcam modal + mobile native camera fallback)
+      const cameraBtn = document.getElementById("cameraBtn");
+      const cameraInput = document.getElementById("cameraInput");
+      const webcamModal = document.getElementById("webcamModal");
+      const webcamVideo = document.getElementById("webcamVideo");
+      const webcamCanvas = document.getElementById("webcamCanvas");
+      const webcamCaptureBtn = document.getElementById("webcamCaptureBtn");
+      const webcamCancelBtn = document.getElementById("webcamCancelBtn");
+      let activeStream = null;
+
+      function stopWebcam() {
+        if (activeStream) {
+          activeStream.getTracks().forEach((t) => t.stop());
+          activeStream = null;
+        }
+        webcamModal?.classList.add("hidden");
+      }
+
+      cameraBtn?.addEventListener("click", async () => {
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        if (!isMobile && navigator.mediaDevices?.getUserMedia && webcamModal && webcamVideo) {
+          try {
+            activeStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: "environment" },
+              audio: false,
+            });
+            webcamVideo.srcObject = activeStream;
+            webcamModal.classList.remove("hidden");
+            return;
+          } catch (_) {
+            // Fall back to file camera input if permission or device fails
+          }
+        }
+        cameraInput?.click();
+      });
+
+      webcamCaptureBtn?.addEventListener("click", () => {
+        if (!webcamVideo || !webcamCanvas) return;
+        webcamCanvas.width = webcamVideo.videoWidth || 1280;
+        webcamCanvas.height = webcamVideo.videoHeight || 720;
+        const ctx = webcamCanvas.getContext("2d");
+        ctx?.drawImage(webcamVideo, 0, 0);
+        const dataUrl = webcamCanvas.toDataURL("image/jpeg", 0.9);
+        addAttachmentChip({
+          name: `camera_${Date.now()}.jpg`,
+          mime_type: "image/jpeg",
+          data_base64: dataUrl.split(",")[1],
+        });
+        stopWebcam();
+      });
+
+      webcamCancelBtn?.addEventListener("click", stopWebcam);
+
+      cameraInput?.addEventListener("change", async () => {
+        const file = cameraInput.files?.[0];
+        if (!file) return;
+        addAttachmentChip(await fileToAttachment(file));
+        cameraInput.value = "";
+      });
+    })();
+  </script>
 </body>
 </html>
