@@ -1,8 +1,8 @@
-/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source Chips, Retry/Error States, Unlimited Quota Badge for Admin) */
+/* js/app.js — Gezehegn AI Frontend (All-in-One: Exact index.html IDs, Auth, Admin, Streaming, Media, Books, Duplex /live WS, Icon Actions + Overflow Menu, Notes Modal, Fresh Chat on Entry, Auto-Resize Prompt, Removable File/Source/Image Chips, Camera Capture, Clipboard Image Paste, Retry/Error States, Unlimited Quota Badge for Admin) */
 (() => {
   "use strict";
 
-  const DEFAULT_BACKEND_URL = "https://gezahegn-ai-backend-1.onrender.com";
+  const DEFAULT_BACKEND_URL = "https://gezehegn-ai-backend-1.onrender.com";
   const DEFAULT_MODEL = "gemini-3.5-flash-lite";
   const HEALTH_TIMEOUT_MS = 75000;
   const AUTH_TIMEOUT_MS = 75000;
@@ -44,6 +44,7 @@
     sessions: safeJsonParse(localStorage.getItem(STORAGE_KEYS.sessions), []),
     activeSessionId: localStorage.getItem(STORAGE_KEYS.activeSessionId) || "",
     uploadedFiles: safeJsonParse(localStorage.getItem(STORAGE_KEYS.files), []),
+    imageAttachments: [],
     notes: safeJsonParse(localStorage.getItem(STORAGE_KEYS.notes), []),
     sources: [],
     settings: Object.assign(
@@ -81,6 +82,8 @@
     currentAudioSource: null,
     recognition: null,
     pingTimer: null,
+    // Camera modal state
+    webcamStream: null,
   };
 
   const els = {};
@@ -172,6 +175,13 @@
       "menuSkillsBtn",
       "skillsSubmenu",
       "fileInput",
+      "cameraInput",
+      "cameraBtn",
+      "webcamModal",
+      "webcamVideo",
+      "webcamCanvas",
+      "webcamCaptureBtn",
+      "webcamCancelBtn",
       "promptInput",
       "toolsBtn",
       "micBtn",
@@ -351,6 +361,7 @@
     state.user = null;
     clearErrorState();
     saveState();
+    stopWebcam();
     stopLiveSession();
     syncAuthVisibility();
   }
@@ -529,6 +540,7 @@
     } catch {
       // still clear local session so user is never trapped
     }
+    stopWebcam();
     stopLiveSession();
     state.token = "";
     state.user = null;
@@ -1069,6 +1081,83 @@
     });
   }
 
+  // ---------- Image Attachments (Camera + Clipboard Paste) ----------
+  function fileToImageAttachment(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const base64 = result.includes(",") ? result.split(",")[1] : result;
+        resolve({
+          name: file.name || `image_${Date.now()}.png`,
+          mime_type: file.type || "image/png",
+          data_base64: base64,
+        });
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function addImageAttachment(att) {
+    if (!att?.data_base64) return;
+    state.imageAttachments.push(att);
+    renderChips();
+    notify(`Attached ${att.name}`);
+  }
+
+  function removeImageAttachment(idx) {
+    const removed = state.imageAttachments[idx];
+    state.imageAttachments.splice(idx, 1);
+    renderChips();
+    notify(`Removed ${removed?.name || "image"}.`);
+  }
+
+  function stopWebcam() {
+    if (state.webcamStream) {
+      state.webcamStream.getTracks().forEach((t) => t.stop());
+      state.webcamStream = null;
+    }
+    if (els.webcamVideo) els.webcamVideo.srcObject = null;
+    els.webcamModal?.classList.add("hidden");
+  }
+
+  async function openCameraCapture() {
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (!isMobile && navigator.mediaDevices?.getUserMedia && els.webcamModal && els.webcamVideo) {
+      try {
+        state.webcamStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment" },
+          audio: false,
+        });
+        els.webcamVideo.srcObject = state.webcamStream;
+        els.webcamModal.classList.remove("hidden");
+        return;
+      } catch {
+        // fallback to native camera file picker
+      }
+    }
+    els.cameraInput?.click();
+  }
+
+  function captureWebcamPhoto() {
+    if (!els.webcamVideo || !els.webcamCanvas) return;
+    const w = els.webcamVideo.videoWidth || 1280;
+    const h = els.webcamVideo.videoHeight || 720;
+    els.webcamCanvas.width = w;
+    els.webcamCanvas.height = h;
+    const ctx = els.webcamCanvas.getContext("2d");
+    ctx?.drawImage(els.webcamVideo, 0, 0, w, h);
+    const dataUrl = els.webcamCanvas.toDataURL("image/jpeg", 0.9);
+    const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+    addImageAttachment({
+      name: `camera_${Date.now()}.jpg`,
+      mime_type: "image/jpeg",
+      data_base64: base64,
+    });
+    stopWebcam();
+  }
+
   function removeUploadedFile(idx) {
     const removed = state.uploadedFiles[idx];
     state.uploadedFiles.splice(idx, 1);
@@ -1086,10 +1175,11 @@
 
   function clearAllAttachments() {
     state.uploadedFiles = [];
+    state.imageAttachments = [];
     state.sources = [];
     saveState();
     renderChips();
-    notify("Cleared all attached files and sources.");
+    notify("Cleared all attached files, images, and sources.");
   }
 
   function buildChipElement(labelText, ariaLabel, onRemove) {
@@ -1118,6 +1208,13 @@
     if (!els.activeChips) return;
     els.activeChips.innerHTML = "";
 
+    state.imageAttachments.forEach((img, idx) => {
+      const name = img.name || "image";
+      els.activeChips.appendChild(
+        buildChipElement(`Image: ${name}`, `Remove ${name}`, () => removeImageAttachment(idx))
+      );
+    });
+
     state.uploadedFiles.forEach((f, idx) => {
       const name = f.original_name || f.stored_name || "attachment";
       els.activeChips.appendChild(
@@ -1131,7 +1228,9 @@
       );
     });
 
-    if (state.uploadedFiles.length + state.sources.length > 1) {
+    const totalCount =
+      state.imageAttachments.length + state.uploadedFiles.length + state.sources.length;
+    if (totalCount > 1) {
       const clearChipsBtn = document.createElement("button");
       clearChipsBtn.type = "button";
       clearChipsBtn.className = "pill-btn";
@@ -1164,7 +1263,7 @@
   }
 
   // ---------- Streaming Chat ----------
-  function buildChatPayload(prompt) {
+  function buildChatPayload(prompt, attachments = []) {
     const msgs = getActiveMessages();
     const history = msgs.slice(-30).map((m) => ({ role: m.role, content: m.content || "" }));
     const fileIds = state.uploadedFiles.map((f) => f.stored_name).filter(Boolean);
@@ -1181,6 +1280,7 @@
       history,
       document_context: docContext || null,
       file_ids: fileIds,
+      attachments,
       client_time: new Date().toISOString(),
       client_local_time: new Date().toLocaleString(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Africa/Addis_Ababa",
@@ -1207,13 +1307,18 @@
     let assistantMsg = sess.messages[sess.messages.length - 1];
     let bodyEl = null;
 
+    const attachmentsToSend = isRetry ? [] : state.imageAttachments.slice();
+
     if (isRetry && userMsg?.role === "user" && assistantMsg?.role === "assistant") {
       assistantMsg.content = "";
       renderChat();
       const bodies = els.chatScroll?.querySelectorAll(".msg-assistant .msg-body");
       bodyEl = bodies?.[bodies.length - 1] || null;
     } else {
-      userMsg = { role: "user", content: prompt };
+      const imgSuffix = attachmentsToSend.length
+        ? `\n\n[Attached ${attachmentsToSend.length} image(s): ${attachmentsToSend.map((a) => a.name).join(", ")}]`
+        : "";
+      userMsg = { role: "user", content: `${prompt}${imgSuffix}` };
       sess.messages.push(userMsg);
       if (els.welcome) els.welcome.classList.add("hidden");
       els.chatScroll?.appendChild(buildMessageElement(userMsg));
@@ -1224,6 +1329,11 @@
       bodyEl = assistantEl.querySelector(".msg-body");
       els.chatScroll?.appendChild(assistantEl);
       if (els.chatScroll) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+
+      if (attachmentsToSend.length) {
+        state.imageAttachments = [];
+        renderChips();
+      }
     }
 
     clearErrorState();
@@ -1236,7 +1346,7 @@
     try {
       const resp = await apiFetch("/chat/stream", {
         method: "POST",
-        body: JSON.stringify(buildChatPayload(prompt)),
+        body: JSON.stringify(buildChatPayload(prompt, attachmentsToSend)),
         signal: state.abortController.signal,
       });
 
@@ -1942,6 +2052,41 @@
       e.target.value = "";
     });
 
+    // Camera & clipboard image paste
+    els.cameraBtn?.addEventListener("click", openCameraCapture);
+    els.webcamCaptureBtn?.addEventListener("click", captureWebcamPhoto);
+    els.webcamCancelBtn?.addEventListener("click", stopWebcam);
+    els.webcamModal?.addEventListener("click", (e) => {
+      if (e.target === els.webcamModal) stopWebcam();
+    });
+    els.cameraInput?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        addImageAttachment(await fileToImageAttachment(file));
+      } catch {
+        notify("Could not read camera photo.", "error");
+      }
+      e.target.value = "";
+    });
+
+    document.addEventListener("paste", async (event) => {
+      if (!state.token) return;
+      const items = Array.from(event.clipboardData?.items || []);
+      const imageItems = items.filter((it) => it.type && it.type.startsWith("image/"));
+      if (!imageItems.length) return;
+      event.preventDefault();
+      for (const item of imageItems) {
+        const file = item.getAsFile();
+        if (!file) continue;
+        try {
+          addImageAttachment(await fileToImageAttachment(file));
+        } catch {
+          notify("Could not read pasted image.", "error");
+        }
+      }
+    });
+
     const composerCard = document.querySelector(".composer-card, .composer-wrap");
     if (composerCard) {
       composerCard.addEventListener("dragover", (e) => {
@@ -2068,8 +2213,13 @@
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && els.notesModal && !els.notesModal.classList.contains("hidden")) {
-        closeNotesModal();
+      if (e.key === "Escape") {
+        if (els.notesModal && !els.notesModal.classList.contains("hidden")) {
+          closeNotesModal();
+        }
+        if (els.webcamModal && !els.webcamModal.classList.contains("hidden")) {
+          stopWebcam();
+        }
       }
     });
   }
